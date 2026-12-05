@@ -189,6 +189,7 @@ int main(int argc, char** argv) {
 
   zedit::core::Editor editor = make_editor(argc, argv);
   apply_config(editor);
+  zedit::frontend::apply_chrome_style(ImGui::GetStyle());
   zedit::frontend::App app(std::move(editor), font, icon_texture);
 
   // A plain main()-local, never moved -- see update_ui.hpp for why that

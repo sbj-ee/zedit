@@ -153,7 +153,7 @@ CI does) and `wl-paste`.
 ## Version bumps
 
 **One place only:** the `VERSION` argument of `project()` in the top-level
-`CMakeLists.txt` (currently `1.10.1`). Configure regenerates
+`CMakeLists.txt` (currently `1.11.0`). Configure regenerates
 `version.hpp` for the About dialog / update checker; CPack and the macOS
 bundle already read `PROJECT_VERSION`. Do not hand-edit a version header.
 
@@ -209,6 +209,23 @@ zedit.set_option("tabstop", 2)
 zedit.set_color("comment", "#6a9955")
 zedit.map("n", "Q", "dd")  -- non-recursive remap, like :noremap
 ```
+
+### Window chrome colors
+
+The menu bar, the editor frame and the status line have their own theme
+colors, so they stay visible against the near-black editor background. Set
+them like any other color (defaults shown):
+
+```lua
+zedit.set_color("menu_bar", "#244030")      -- menu bar background
+zedit.set_color("border", "#3d8f63")        -- editor frame, popup/dialog borders, rule under the menu bar
+zedit.set_color("focus_border", "#668fe6")  -- focused pane's border when the window is split
+zedit.set_color("inactive_border", "#2a3f34")  -- the other panes' borders when split
+zedit.set_color("status_bar", "#1e3428")    -- status line background
+```
+
+The title bar is drawn by your desktop, not by zedit, so these colors don't
+change it. See [docs/window-chrome.md](docs/window-chrome.md).
 
 ## Project layout
 

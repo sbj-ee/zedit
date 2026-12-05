@@ -2,6 +2,13 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.11.0 — 2026-12-05
+
+- The menu bar, editor frame and status line are now clearly visible against the near-black editor background. They had blended into it: ImGui's stock dark menu bar (#242424) and half-transparent gray frame sat only a few shades above the #0f0f0f editor. New defaults are a muted green family: menu bar `#244030`, border `#3d8f63`, status bar `#1e3428`.
+- New theme color keys for `zedit.set_color()`: `menu_bar`, `border`, `focus_border`, `inactive_border` and `status_bar`. `border` also colors popup and dialog borders and a rule under the menu bar. `focus_border` (default `#668fe6`, the previous hard-coded value) is the focused pane's border in a split window; `inactive_border` (default `#2a3f34`, dimmer than both) is the other panes' border, so focus stays obvious.
+- The status line is drawn as a bar with a rule along its top edge instead of text on the editor background.
+- Docs: new `docs/window-chrome.md` explains what zedit can and can't theme (the title bar on Linux and macOS is drawn by the desktop or toolkit, not by zedit).
+
 ## 1.10.1 — 2026-12-05
 
 - Fixed: after backspacing over a multibyte character in Insert mode, `.` repeated the insert with a stray byte (the first byte of the deleted character). The text recorded for repeat now loses the whole character, as the buffer does.
