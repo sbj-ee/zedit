@@ -102,6 +102,57 @@ TEST_CASE("insert-mode backspace removes a whole code point", "[utf8][integratio
   REQUIRE(ed.buffer().to_string() == "a");
 }
 
+TEST_CASE("utf8_char_end covers the whole character, or the newline", "[utf8]") {
+  // Shared by the visual operators and the selection highlight.
+  const std::string line = "a" + kE + kSmile;
+  REQUIRE(utf8_char_end(line, 0) == 1);
+  REQUIRE(utf8_char_end(line, 1) == 3);
+  REQUIRE(utf8_char_end(line, 3) == 7);
+  REQUIRE(utf8_char_end(line, 7) == 8);  // past the text: the newline, 1 byte
+  REQUIRE(utf8_char_end("", 0) == 1);
+  REQUIRE(utf8_char_end("\xC3", 0) == 1);  // truncated sequence: 1 byte
+}
+
+TEST_CASE("dot repeat after backspacing a multibyte character", "[utf8][integration]") {
+  // Backspace removed the whole "é" from the buffer but only its last byte
+  // from the text recorded for '.', so the repeat inserted a stray 0xC3.
+  Editor ed = editor_with("", Cursor{0, 0});
+  feed(ed, "ix" + kE + "\b" + kSmile + "\b" + "y\x1b");
+  REQUIRE(ed.buffer().to_string() == "xy");
+  feed(ed, ".");
+  REQUIRE(ed.buffer().to_string() == "xxyy");
+}
+
+TEST_CASE("visual-mode operators take the whole last character", "[utf8][integration]") {
+  // The selection's end was its last byte + 1, so a multibyte character at
+  // the end of the selection was cut in half.
+  SECTION("d with the cursor on the last character") {
+    Editor ed = editor_with("a" + kE + "b", Cursor{0, 0});
+    feed(ed, "vld");
+    REQUIRE(ed.buffer().to_string() == "b");
+  }
+  SECTION("d with the anchor on the last character") {
+    Editor ed = editor_with("a" + kSmile + "b", Cursor{0, 1});
+    feed(ed, "vhd");
+    REQUIRE(ed.buffer().to_string() == "b");
+  }
+  SECTION("a selection of just one multibyte character") {
+    Editor ed = editor_with("a" + kE + "b", Cursor{0, 1});
+    feed(ed, "vd");
+    REQUIRE(ed.buffer().to_string() == "ab");
+  }
+  SECTION("y then p copies the whole character") {
+    Editor ed = editor_with(kSmile + "z", Cursor{0, 0});
+    feed(ed, "vy$p");
+    REQUIRE(ed.buffer().to_string() == kSmile + "z" + kSmile);
+  }
+  SECTION("ASCII selections are unchanged") {
+    Editor ed = editor_with("abcd", Cursor{0, 1});
+    feed(ed, "vld");
+    REQUIRE(ed.buffer().to_string() == "ad");
+  }
+}
+
 TEST_CASE("typed non-ASCII characters insert their UTF-8 bytes", "[utf8][integration]") {
   REQUIRE(char_key_events(0).empty());
   REQUIRE(char_key_events(0xD83Du).empty());

@@ -8,10 +8,12 @@
 #include <string_view>
 #include <vector>
 
+#include "hit_test.hpp"
 #include "theme.hpp"
 #include "zedit/core/diff.hpp"
 #include "zedit/core/highlight.hpp"
 #include "zedit/core/motion.hpp"
+#include "zedit/core/utf8.hpp"
 #include "zedit/core/word_wrap.hpp"
 
 namespace zedit::frontend {
@@ -171,18 +173,12 @@ float col_offset_x(std::string_view row_text, size_t col_within_row) {
 // silently resolve several columns further right, expanding the selection
 // -- and what Ctrl-C copies -- past where the mouse actually is. Confirmed
 // live: this was letting mouse-drag selections copy more text than what
-// was highlighted on screen.
+// was highlighted on screen. The search itself (code point boundaries
+// only, so a click never lands inside a multibyte character) is in
+// hit_test.hpp, where tests can drive it with a fake font.
 size_t col_for_x(std::string_view row_text, float rel_x) {
-  size_t n = row_text.size();
-  float prev_x = 0.0f;
-  for (size_t col = 1; col <= n; ++col) {
-    float x = col_offset_x(row_text, col);
-    if (x >= rel_x) {
-      return (rel_x - prev_x <= x - rel_x) ? col - 1 : col;
-    }
-    prev_x = x;
-  }
-  return n;
+  return zedit::frontend::col_for_x(row_text, rel_x,
+                                    [row_text](size_t col) { return col_offset_x(row_text, col); });
 }
 
 // The row's text this Editor/PieceTable position falls on, already offset
@@ -270,6 +266,12 @@ void draw_selection(ImDrawList* draw_list, const Editor& ed, const PieceTable& b
 
   ImU32 color = IM_COL32(90, 110, 160, 110);
 
+  // The selection includes the whole character under its far end -- as many
+  // bytes as that code point has (1 past the end of the line), matching the
+  // range the visual operators act on.
+  const std::string hi_line = buf.line_text(hi.line);
+  const size_t hi_end = zedit::core::utf8_char_end(hi_line, hi.col);
+
   for (size_t i = 0; i < rows.size(); ++i) {
     const VisualRow& row = rows[i];
     if (row.buffer_line < lo.line || row.buffer_line > hi.line) {
@@ -277,7 +279,7 @@ void draw_selection(ImDrawList* draw_list, const Editor& ed, const PieceTable& b
     }
     size_t sel_start = (mode == Mode::VisualLine) ? 0 : (row.buffer_line == lo.line) ? lo.col : 0;
     size_t sel_end = (mode == Mode::VisualLine)        ? row.end_col + 1
-                      : (row.buffer_line == hi.line) ? hi.col + 1
+                      : (row.buffer_line == hi.line) ? hi_end
                                                       : row.end_col + 1;
     size_t start_col = std::max(sel_start, row.start_col);
     size_t end_col = std::min(sel_end, row.end_col + 1);
@@ -357,13 +359,16 @@ bool handle_mouse_click(Editor& ed, const PieceTable& buf, ImVec2 origin,
   size_t row_index = std::min(static_cast<size_t>(rel_y / line_height), rows.size() - 1);
   const VisualRow& row = rows[row_index];
 
-  size_t row_len = row.end_col - row.start_col;
-  size_t max_col_in_row = (ed.mode() == Mode::Insert) ? row_len : (row_len > 0 ? row_len - 1 : 0);
+  const std::string row_text = row_text_for(buf, row);
+  // Outside Insert mode the block cursor rests on the row's last character
+  // -- its first byte, which for "é" is one byte earlier than size() - 1.
+  size_t max_col_in_row =
+      (ed.mode() == Mode::Insert) ? row_text.size() : zedit::frontend::last_char_col(row_text);
   // Precise per-glyph hit-testing (col_for_x), not a fixed char_width
   // division -- must agree with where draw_selection actually renders each
   // column (col_offset_x) or a drag's selection silently extends past
   // where the mouse visually is. See col_for_x's own comment.
-  size_t rel_col = col_for_x(row_text_for(buf, row), rel_x);
+  size_t rel_col = col_for_x(row_text, rel_x);
   rel_col = std::min(rel_col, max_col_in_row);
   Cursor target{row.buffer_line, row.start_col + rel_col};
 
@@ -597,7 +602,10 @@ bool TextView::render(Editor& ed, ImFont* font, float height, float width, bool 
       cursor_x = text_origin.x + col_offset_x(text, col);
       cursor_y = text_origin.y + static_cast<float>(i) * line_height;
       if (col < text.size()) {
-        cursor_glyph_width = col_offset_x(text, col + 1) - col_offset_x(text, col);
+        // The whole code point under the cursor, so the block covers "é" or
+        // "😀" rather than measuring a lone lead byte.
+        cursor_glyph_width =
+            col_offset_x(text, zedit::core::utf8_next(text, col)) - col_offset_x(text, col);
       }
       break;
     }
