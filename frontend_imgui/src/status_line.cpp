@@ -76,12 +76,16 @@ void draw_status_background() {
   draw_list->AddLine(ImVec2(left, top), ImVec2(right, top), border_color());
 }
 
-// A compact rounded label. Returns the width it occupied, and leaves the
-// cursor just after it so the caller can SameLine.
+// Vertical padding inside a badge. Text placed beside a badge is pushed down
+// by the same amount so both sit on one baseline.
+constexpr float kBadgePadY = 1.0f;
+
+// A compact rounded label. Leaves the cursor just after it so the caller can
+// SameLine.
 void draw_badge(const char* text, ImU32 bg) {
   const ImVec2 text_size = ImGui::CalcTextSize(text);
   const float pad_x = 6.0f;
-  const float pad_y = 1.0f;
+  const float pad_y = kBadgePadY;
   const ImVec2 p = ImGui::GetCursorScreenPos();
   const ImVec2 wh(text_size.x + pad_x * 2.0f, text_size.y + pad_y * 2.0f);
   ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + wh.x, p.y + wh.y), bg, 3.0f);
@@ -164,11 +168,15 @@ void render_status_line(const Editor& ed) {
     any_badge = true;
   }
 
+  if (any_badge) {
+    // SameLine returns to the top of the badge row; drop by the badge's
+    // padding so this text shares the badge label's baseline.
+    ImGui::SameLine(0.0f, 8.0f);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + kBadgePadY);
+  }
   if (m.input_active) {
-    if (any_badge) ImGui::SameLine(0.0f, 8.0f);
     ImGui::Text("%c%s", m.input_prefix, m.input.c_str());
   } else {
-    if (any_badge) ImGui::SameLine(0.0f, 8.0f);
     ImGui::TextUnformatted(m.info.c_str());
   }
 
