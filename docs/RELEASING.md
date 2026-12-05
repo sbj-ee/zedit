@@ -24,14 +24,17 @@ release alone cannot push malware to users.
 zedit has its **own release key**: key ID `DBC46B23C3AF0EF3` (public key below), generated
 with `minisign -G` in October 2026. Its public half is in `core/src/update_signing_key.cpp`.
 The secret key lives only on the maintainer's machine (`~/.minisign/minisign.key`) and, with its
-password, in the two repository secrets `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD` that
-`release.yml` uses; it is never committed or pasted into a chat. To set or replace the secrets
-(the owner only):
+password, in the two secrets `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD` of the protected
+`release` environment (required reviewer sbj-ee, `v*` tags only) that the publish job in
+`release.yml` runs in; it is never committed or pasted into a chat. The publish job waits until
+the owner approves the deployment. To set or replace the secrets (the owner only):
 
 ```sh
-gh secret set MINISIGN_SECRET_KEY -R sbj-ee/zedit < ~/.minisign/minisign.key
-gh secret set MINISIGN_PASSWORD   -R sbj-ee/zedit    # paste the password when asked
+gh secret set MINISIGN_SECRET_KEY --env release -R sbj-ee/zedit < ~/.minisign/minisign.key
+gh secret set MINISIGN_PASSWORD   --env release -R sbj-ee/zedit    # paste the password when asked
 ```
+
+Do not keep repository-level copies of these secrets once the environment ones are set.
 
 To change the key: generate one on your own machine (not in CI, not on a shared box),
 `minisign -G -p zedit-release.pub -s zedit-release.key`, set the two secrets from that key,
