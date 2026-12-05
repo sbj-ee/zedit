@@ -1,0 +1,188 @@
+#include <catch2/catch_test_macros.hpp>
+#include <imgui.h>
+
+#include <cmath>
+#include <string_view>
+
+#include "status_line.hpp"
+#include "theme.hpp"
+#include "zedit/core/config.hpp"
+#include "zedit/core/editor.hpp"
+
+using zedit::core::Cursor;
+using zedit::core::Editor;
+using zedit::core::EditingStyle;
+using zedit::core::Key;
+using zedit::core::KeyEvent;
+using zedit::core::Mode;
+using zedit::frontend::StatusLineModel;
+using zedit::frontend::status_line_model;
+using zedit::frontend::theme_color;
+using zedit::frontend::contrasting_text_color;
+
+namespace {
+
+void press(Editor& ed, Key key) { ed.handle_key(KeyEvent{key, 0}); }
+void type_char(Editor& ed, char c) { ed.handle_key(KeyEvent{Key::Char, c}); }
+
+float luminance(ImU32 color) {
+  ImVec4 c = ImGui::ColorConvertU32ToFloat4(color);
+  return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z;
+}
+
+}  // namespace
+
+TEST_CASE("default (vi) Normal mode shows a VI badge and NORMAL", "[status-line]") {
+  Editor ed;
+  REQUIRE(ed.editing_style() == EditingStyle::Vim);
+  REQUIRE(ed.mode() == Mode::Normal);
+  StatusLineModel m = status_line_model(ed);
+  REQUIRE(m.vi_badge);
+  REQUIRE(m.mode_label == "NORMAL");
+  REQUIRE(m.mode_color_key == "mode_normal");
+  REQUIRE_FALSE(m.input_active);
+  REQUIRE(m.info.find("1:1") != std::string::npos);
+  REQUIRE(m.info.find("1 line") != std::string::npos);
+  REQUIRE(m.info.find("0 words") != std::string::npos);
+  REQUIRE(m.info.find("[No Name]") != std::string::npos);
+}
+
+TEST_CASE("vi Insert / Visual / Visual Line / Command / Search badges", "[status-line]") {
+  SECTION("INSERT") {
+    Editor ed;
+    type_char(ed, 'i');
+    REQUIRE(ed.mode() == Mode::Insert);
+    StatusLineModel m = status_line_model(ed);
+    REQUIRE(m.vi_badge);
+    REQUIRE(m.mode_label == "INSERT");
+    REQUIRE(m.mode_color_key == "mode_insert");
+    REQUIRE(m.info.find("[No Name]") != std::string::npos);
+  }
+  SECTION("VISUAL") {
+    Editor ed;
+    type_char(ed, 'i');
+    type_char(ed, 'x');
+    press(ed, Key::Escape);
+    type_char(ed, 'v');
+    REQUIRE(ed.mode() == Mode::Visual);
+    StatusLineModel m = status_line_model(ed);
+    REQUIRE(m.vi_badge);
+    REQUIRE(m.mode_label == "VISUAL");
+    REQUIRE(m.mode_color_key == "mode_visual");
+  }
+  SECTION("VISUAL LINE") {
+    Editor ed;
+    type_char(ed, 'i');
+    type_char(ed, 'x');
+    press(ed, Key::Escape);
+    type_char(ed, 'V');
+    REQUIRE(ed.mode() == Mode::VisualLine);
+    StatusLineModel m = status_line_model(ed);
+    REQUIRE(m.vi_badge);
+    REQUIRE(m.mode_label == "VISUAL LINE");
+    REQUIRE(m.mode_color_key == "mode_visual_line");
+  }
+  SECTION("COMMAND") {
+    Editor ed;
+    type_char(ed, ':');
+    type_char(ed, 'w');
+    REQUIRE(ed.mode() == Mode::CommandLine);
+    StatusLineModel m = status_line_model(ed);
+    REQUIRE(m.vi_badge);
+    REQUIRE(m.mode_label == "COMMAND");
+    REQUIRE(m.mode_color_key == "mode_command");
+    REQUIRE(m.input_active);
+    REQUIRE(m.input_prefix == ':');
+    REQUIRE(m.input == "w");
+    REQUIRE(m.info.empty());
+  }
+  SECTION("SEARCH") {
+    Editor ed;
+    type_char(ed, '/');
+    type_char(ed, 'a');
+    REQUIRE(ed.mode() == Mode::Search);
+    StatusLineModel m = status_line_model(ed);
+    REQUIRE(m.vi_badge);
+    REQUIRE(m.mode_label == "SEARCH");
+    REQUIRE(m.mode_color_key == "mode_search");
+    REQUIRE(m.input_active);
+    REQUIRE(m.input_prefix == '/');
+    REQUIRE(m.input == "a");
+  }
+}
+
+TEST_CASE("gedit style shows no VI badge and no permanent mode label", "[status-line]") {
+  Editor ed;
+  ed.set_editing_style(EditingStyle::Gedit);
+  REQUIRE(ed.mode() == Mode::Insert);
+  StatusLineModel m = status_line_model(ed);
+  REQUIRE_FALSE(m.vi_badge);
+  REQUIRE(m.mode_label.empty());
+  REQUIRE(m.mode_color_key.empty());
+  REQUIRE_FALSE(m.input_active);
+  REQUIRE(m.info.find("1:1") != std::string::npos);
+  REQUIRE(m.info.find("[No Name]") != std::string::npos);
+}
+
+TEST_CASE("gedit style shows a SELECTION badge during a selection, still without VI",
+          "[status-line]") {
+  Editor ed;
+  ed.set_editing_style(EditingStyle::Gedit);
+  type_char(ed, 'a');
+  type_char(ed, 'b');
+  ed.set_cursor(Cursor{0, 0});
+  press(ed, Key::ShiftRight);
+  REQUIRE(ed.mode() == Mode::Visual);
+  StatusLineModel m = status_line_model(ed);
+  REQUIRE_FALSE(m.vi_badge);
+  REQUIRE(m.mode_label == "SELECTION");
+  REQUIRE(m.mode_color_key == "mode_selection");
+  REQUIRE(m.info.find("[No Name]") != std::string::npos);
+}
+
+TEST_CASE("mode badge colors are distinct, themable, and readable", "[status-line][theme]") {
+  zedit::frontend::clear_color_overrides();
+  using zedit::frontend::theme_color;
+  const ImU32 bar = theme_color("status_bar");
+  const char* keys[] = {"vi_badge",      "mode_normal", "mode_insert",   "mode_visual",
+                        "mode_visual_line", "mode_command", "mode_search", "mode_selection"};
+  for (const char* key : keys) {
+    INFO(key);
+    ImU32 bg = theme_color(key);
+    REQUIRE(((bg >> IM_COL32_A_SHIFT) & 0xFF) == 255);
+    // Every badge is visibly different from the status bar itself.
+    REQUIRE(std::abs(luminance(bg) - luminance(bar)) > 0.05f);
+    ImU32 fg = contrasting_text_color(bg);
+    REQUIRE(std::abs(luminance(fg) - luminance(bg)) > 0.35f);
+  }
+  // Only the gold Insert badge gets dark text, as documented; every other
+  // default badge gets light text.
+  for (const char* key : keys) {
+    INFO(key);
+    const bool dark_text = luminance(contrasting_text_color(theme_color(key))) < 0.5f;
+    REQUIRE(dark_text == (std::string_view(key) == "mode_insert"));
+  }
+  // Insert (gold) is clearly brighter than Normal (green).
+  REQUIRE(luminance(theme_color("mode_insert")) > luminance(theme_color("mode_normal")));
+  // Visual and Visual Line are both in the blue family but not the same.
+  REQUIRE(theme_color("mode_visual") != theme_color("mode_visual_line"));
+
+  zedit::frontend::apply_color_overrides({{"vi_badge", zedit::core::RgbColor{1, 2, 3}},
+                         {"mode_insert", zedit::core::RgbColor{4, 5, 6}}});
+  REQUIRE(theme_color("vi_badge") == IM_COL32(1, 2, 3, 255));
+  REQUIRE(theme_color("mode_insert") == IM_COL32(4, 5, 6, 255));
+  // Other mode colors stay at their defaults.
+  REQUIRE(theme_color("mode_normal") == IM_COL32(61, 143, 99, 255));
+  zedit::frontend::clear_color_overrides();
+}
+
+TEST_CASE("status info reports a dirty named file", "[status-line]") {
+  Editor ed;
+  type_char(ed, 'i');
+  type_char(ed, 'x');
+  ed.set_filename("notes.txt");
+  StatusLineModel m = status_line_model(ed);
+  REQUIRE(m.info.find("notes.txt") != std::string::npos);
+  REQUIRE(m.info.find("[+]") != std::string::npos);
+  REQUIRE(m.info.find("1 word") != std::string::npos);
+}

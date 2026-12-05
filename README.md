@@ -153,7 +153,7 @@ CI does) and `wl-paste`.
 ## Version bumps
 
 **One place only:** the `VERSION` argument of `project()` in the top-level
-`CMakeLists.txt` (currently `1.11.1`). Configure regenerates
+`CMakeLists.txt` (currently `1.12.0`). Configure regenerates
 `version.hpp` for the About dialog / update checker; CPack and the macOS
 bundle already read `PROJECT_VERSION`. Do not hand-edit a version header.
 
@@ -222,7 +222,22 @@ zedit.set_color("border", "#3d8f63")        -- editor frame, popup/dialog border
 zedit.set_color("focus_border", "#668fe6")  -- focused pane's border when the window is split
 zedit.set_color("inactive_border", "#2a3f34")  -- the other panes' borders when split
 zedit.set_color("status_bar", "#1e3428")    -- status line background
+zedit.set_color("vi_badge", "#2a5a40")      -- "VI" badge on the status line (vi keybindings)
+zedit.set_color("mode_normal", "#3d8f63")   -- NORMAL mode badge
+zedit.set_color("mode_insert", "#d4a017")   -- INSERT mode badge
+zedit.set_color("mode_visual", "#668fe6")   -- VISUAL mode badge
+zedit.set_color("mode_visual_line", "#5b6fbf")  -- VISUAL LINE mode badge
+zedit.set_color("mode_command", "#8a6cbf")  -- COMMAND mode badge
+zedit.set_color("mode_search", "#c4843a")   -- SEARCH mode badge
+zedit.set_color("mode_selection", "#668fe6") -- SELECTION badge (gedit style only)
 ```
+
+In vi keybindings (the default; View > Vi Mode), the status line starts with a
+"VI" badge and a color-coded mode badge (NORMAL, INSERT, VISUAL, VISUAL LINE,
+COMMAND, or SEARCH). zedit has no Replace mode. In gedit style (Vi Mode
+unchecked) there is no VI badge and no permanent mode label -- a "SELECTION"
+badge appears only while a selection is active, matching the existing design
+of not advertising an INSERT state to someone who turned modes off.
 
 The title bar is drawn by your desktop, not by zedit, so these colors don't
 change it. See [docs/window-chrome.md](docs/window-chrome.md).

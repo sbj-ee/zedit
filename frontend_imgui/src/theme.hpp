@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include "zedit/core/config.hpp"
@@ -25,11 +26,23 @@ ImU32 whitespace_dot_color();
 //   "focus_border"    border of the focused pane when the window is split
 //   "inactive_border" border of the other panes when the window is split
 //   "status_bar"      status line background
+//   "vi_badge"        the "VI" keybinding-style badge on the status line
+//   "mode_normal", "mode_insert", "mode_visual", "mode_visual_line",
+//   "mode_command", "mode_search"
+//                     backgrounds of the mode badge (vi style)
+//   "mode_selection"  background of the "SELECTION" badge (gedit style)
 ImU32 menu_bar_color();
 ImU32 border_color();
 ImU32 focus_border_color();
 ImU32 inactive_border_color();
 ImU32 status_bar_color();
+
+// Looks up a theme color by the same name zedit.set_color() uses, falling
+// back to the built-in default (or the "text" default if the name is unknown).
+ImU32 theme_color(std::string_view name);
+
+// Light or dark text chosen for contrast against `background`.
+ImU32 contrasting_text_color(ImU32 background);
 
 // Pushes the chrome colors above into an ImGui style (ImGuiCol_MenuBarBg and
 // ImGuiCol_Border). Call after ImGui::StyleColorsDark() and
