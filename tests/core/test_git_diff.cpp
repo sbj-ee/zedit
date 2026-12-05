@@ -1,9 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
+
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "zedit/core/diff.hpp"
 #include "zedit/core/editor.hpp"
@@ -21,16 +24,35 @@ namespace fs = std::filesystem;
 // back via git_head_content(). std::system() (rather than
 // zedit::core::Subprocess) is fine here -- this is test fixture setup,
 // not the shipped code path being tested.
+//
+// Each call gets its own directory. ctest runs every TEST_CASE as a
+// separate process, in parallel under -j, so a single shared directory let
+// one test's remove_all() delete another test's repo mid-run. The pid keeps
+// processes apart; the counter keeps calls within one process apart.
+// Directories are removed when the process exits.
+struct ScratchRepos {
+  std::vector<fs::path> dirs;
+  ~ScratchRepos() {
+    std::error_code ec;
+    for (const auto& d : dirs) fs::remove_all(d, ec);
+  }
+};
+
 fs::path make_repo_with_committed_file(const std::string& filename, const std::string& content) {
-  fs::path dir = fs::temp_directory_path() / "zedit_test_git_diff_repo";
+  static ScratchRepos scratch;
+  static int counter = 0;
+  fs::path dir = fs::temp_directory_path() /
+                 ("zedit_test_git_diff_repo_" + std::to_string(::getpid()) + "_" +
+                  std::to_string(counter++));
   std::error_code ec;
-  fs::remove_all(dir, ec);
+  fs::remove_all(dir, ec);  // a leftover from an earlier run that reused this pid
   fs::create_directories(dir);
+  scratch.dirs.push_back(dir);
 
   fs::path file_path = dir / filename;
   std::ofstream(file_path) << content;
 
-  std::string cmd = "cd " + dir.string() +
+  std::string cmd = "cd '" + dir.string() + "'" +
                      " && git init -q"
                      " && git -c user.email=test@test.com -c user.name=test add " +
                      filename +
