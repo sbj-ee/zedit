@@ -2,6 +2,11 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.10.1 — 2026-12-05
+
+- Fixed: after backspacing over a multibyte character in Insert mode, `.` repeated the insert with a stray byte (the first byte of the deleted character). The text recorded for repeat now loses the whole character, as the buffer does.
+- Fixed: Visual-mode `d`, `c`, `y` (and the other charwise operators) cut a multibyte character in half when it was the last character of the selection, leaving invalid UTF-8 in the buffer or the register. The selection now ends after the whole character.
+
 ## 1.10.0 — 2026-11-01
 
 - Editing is UTF-8 aware: h/l, a, x (with counts), insert-mode backspace and cursor clamping move and delete whole code points instead of single bytes.

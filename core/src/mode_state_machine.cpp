@@ -416,7 +416,13 @@ void ModeStateMachine::finish_operator_on_visual_selection(OperatorKind op, Edit
     size_t offset_a = ed.buffer().line_col_to_offset(a.line, a.col);
     size_t offset_b = ed.buffer().line_col_to_offset(b.line, b.col);
     size_t lo = std::min(offset_a, offset_b);
-    size_t hi = std::min(std::max(offset_a, offset_b) + 1, ed.buffer().size());
+    // The selection is inclusive of the character under its far end: take
+    // that whole code point, not just its first byte. Past the end of the
+    // line (the newline itself) it is one byte, as before.
+    const Cursor& end_c = offset_a >= offset_b ? a : b;
+    const std::string end_line = ed.buffer().line_text(end_c.line);
+    size_t end_len = end_c.col < end_line.size() ? utf8_next(end_line, end_c.col) - end_c.col : 1;
+    size_t hi = std::min(std::max(offset_a, offset_b) + end_len, ed.buffer().size());
     execute_operator_charwise(op, Range{lo, hi}, ed);
   }
 
@@ -777,7 +783,9 @@ KeyResult ModeStateMachine::handle_insert(KeyEvent ev, Editor& ed) {
   } else if (ev.key == Key::Backspace) {
     ed.backspace();
     if (!insert_session_text_.empty()) {
-      insert_session_text_.pop_back();
+      // Backspace removed a whole code point, so drop one here too, not just
+      // its last byte, or '.' would replay a stray lead byte.
+      insert_session_text_.erase(utf8_prev(insert_session_text_, insert_session_text_.size()));
     }
   } else if (ev.key == Key::Left) {
     ed.move_left();
