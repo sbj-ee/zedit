@@ -53,6 +53,14 @@ inline size_t utf8_floor(std::string_view s, size_t i) {
   return i;
 }
 
+// Exclusive end of the character at byte `i`: the next code point boundary,
+// or i + 1 at or past the end of `s` (where the newline is). Inclusive
+// ranges such as a visual selection end here; the renderer uses the same
+// call so the highlight matches what the operators act on.
+inline size_t utf8_char_end(std::string_view s, size_t i) {
+  return i < s.size() ? utf8_next(s, i) : i + 1;
+}
+
 // Start of the code point before byte `i`.
 inline size_t utf8_prev(std::string_view s, size_t i) {
   if (i == 0) return 0;

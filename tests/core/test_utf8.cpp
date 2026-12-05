@@ -102,6 +102,17 @@ TEST_CASE("insert-mode backspace removes a whole code point", "[utf8][integratio
   REQUIRE(ed.buffer().to_string() == "a");
 }
 
+TEST_CASE("utf8_char_end covers the whole character, or the newline", "[utf8]") {
+  // Shared by the visual operators and the selection highlight.
+  const std::string line = "a" + kE + kSmile;
+  REQUIRE(utf8_char_end(line, 0) == 1);
+  REQUIRE(utf8_char_end(line, 1) == 3);
+  REQUIRE(utf8_char_end(line, 3) == 7);
+  REQUIRE(utf8_char_end(line, 7) == 8);  // past the text: the newline, 1 byte
+  REQUIRE(utf8_char_end("", 0) == 1);
+  REQUIRE(utf8_char_end("\xC3", 0) == 1);  // truncated sequence: 1 byte
+}
+
 TEST_CASE("dot repeat after backspacing a multibyte character", "[utf8][integration]") {
   // Backspace removed the whole "é" from the buffer but only its last byte
   // from the text recorded for '.', so the repeat inserted a stray 0xC3.

@@ -421,7 +421,7 @@ void ModeStateMachine::finish_operator_on_visual_selection(OperatorKind op, Edit
     // line (the newline itself) it is one byte, as before.
     const Cursor& end_c = offset_a >= offset_b ? a : b;
     const std::string end_line = ed.buffer().line_text(end_c.line);
-    size_t end_len = end_c.col < end_line.size() ? utf8_next(end_line, end_c.col) - end_c.col : 1;
+    size_t end_len = utf8_char_end(end_line, end_c.col) - end_c.col;
     size_t hi = std::min(std::max(offset_a, offset_b) + end_len, ed.buffer().size());
     execute_operator_charwise(op, Range{lo, hi}, ed);
   }

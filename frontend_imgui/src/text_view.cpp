@@ -12,6 +12,7 @@
 #include "zedit/core/diff.hpp"
 #include "zedit/core/highlight.hpp"
 #include "zedit/core/motion.hpp"
+#include "zedit/core/utf8.hpp"
 #include "zedit/core/word_wrap.hpp"
 
 namespace zedit::frontend {
@@ -270,6 +271,12 @@ void draw_selection(ImDrawList* draw_list, const Editor& ed, const PieceTable& b
 
   ImU32 color = IM_COL32(90, 110, 160, 110);
 
+  // The selection includes the whole character under its far end -- as many
+  // bytes as that code point has (1 past the end of the line), matching the
+  // range the visual operators act on.
+  const std::string hi_line = buf.line_text(hi.line);
+  const size_t hi_end = zedit::core::utf8_char_end(hi_line, hi.col);
+
   for (size_t i = 0; i < rows.size(); ++i) {
     const VisualRow& row = rows[i];
     if (row.buffer_line < lo.line || row.buffer_line > hi.line) {
@@ -277,7 +284,7 @@ void draw_selection(ImDrawList* draw_list, const Editor& ed, const PieceTable& b
     }
     size_t sel_start = (mode == Mode::VisualLine) ? 0 : (row.buffer_line == lo.line) ? lo.col : 0;
     size_t sel_end = (mode == Mode::VisualLine)        ? row.end_col + 1
-                      : (row.buffer_line == hi.line) ? hi.col + 1
+                      : (row.buffer_line == hi.line) ? hi_end
                                                       : row.end_col + 1;
     size_t start_col = std::max(sel_start, row.start_col);
     size_t end_col = std::min(sel_end, row.end_col + 1);
@@ -597,7 +604,10 @@ bool TextView::render(Editor& ed, ImFont* font, float height, float width, bool 
       cursor_x = text_origin.x + col_offset_x(text, col);
       cursor_y = text_origin.y + static_cast<float>(i) * line_height;
       if (col < text.size()) {
-        cursor_glyph_width = col_offset_x(text, col + 1) - col_offset_x(text, col);
+        // The whole code point under the cursor, so the block covers "é" or
+        // "😀" rather than measuring a lone lead byte.
+        cursor_glyph_width =
+            col_offset_x(text, zedit::core::utf8_next(text, col)) - col_offset_x(text, col);
       }
       break;
     }
