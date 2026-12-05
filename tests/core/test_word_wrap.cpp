@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <string>
+
 #include "zedit/core/word_wrap.hpp"
 
 using zedit::core::wrap_line;
@@ -63,4 +65,59 @@ TEST_CASE("wrap_line segments reconstruct the original line (minus consumed spac
     }
   }
   REQUIRE(rebuilt == line);
+}
+
+// Multibyte text: max_chars is a count of characters (screen columns), and a
+// break never lands inside a UTF-8 sequence. "é" is 2 bytes, "😀" is 4.
+TEST_CASE("wrap_line hard-breaks multibyte text between characters", "[word-wrap][utf8]") {
+  const std::string e = "\xC3\xA9";
+  std::string line;
+  for (int i = 0; i < 10; ++i) line += e;  // 10 characters, 20 bytes, no spaces
+  auto segs = wrap_line(line, 4);
+  REQUIRE(segs.size() == 3);  // 4 + 4 + 2 characters
+  REQUIRE(segs[0].start == 0);
+  REQUIRE(segs[0].end == 8);
+  REQUIRE(segs[1].start == 8);
+  REQUIRE(segs[1].end == 16);
+  REQUIRE(segs[2].start == 16);
+  REQUIRE(segs[2].end == 20);
+}
+
+TEST_CASE("wrap_line counts characters, not bytes, against max_chars", "[word-wrap][utf8]") {
+  const std::string smile = "\xF0\x9F\x98\x80";
+  // 5 characters (20 bytes) fit in 5 columns: one segment.
+  std::string line;
+  for (int i = 0; i < 5; ++i) line += smile;
+  auto segs = wrap_line(line, 5);
+  REQUIRE(segs.size() == 1);
+  REQUIRE(segs[0].end == 20);
+}
+
+TEST_CASE("wrap_line soft-breaks at a space after multibyte text", "[word-wrap][utf8]") {
+  // "café crème" with max_chars 7: "café" (5 bytes) / "crème" (6 bytes).
+  const std::string line = "caf\xC3\xA9 cr\xC3\xA8me";
+  auto segs = wrap_line(line, 7);
+  REQUIRE(segs.size() == 2);
+  REQUIRE(segs[0].start == 0);
+  REQUIRE(segs[0].end == 5);
+  REQUIRE(segs[1].start == 6);
+  REQUIRE(segs[1].end == line.size());
+}
+
+TEST_CASE("wrap_line never splits a character, at any width", "[word-wrap][utf8]") {
+  const std::string line = "a\xC3\xA9\xF0\x9F\x98\x80 b\xE2\x82\xAC\xF0\x9F\x98\x80\xF0\x9F\x98\x80" "c d";
+  for (size_t w = 1; w <= 12; ++w) {
+    size_t prev_end = 0;
+    for (const auto& seg : wrap_line(line, w)) {
+      REQUIRE(seg.start >= prev_end);
+      // >=, not >: a row that would start on a space is an empty segment
+      // (the space is consumed), as it always has been for ASCII.
+      REQUIRE(seg.end >= seg.start);
+      // Both ends sit on a code point boundary (not a continuation byte).
+      if (seg.start < line.size()) REQUIRE((static_cast<unsigned char>(line[seg.start]) & 0xC0) != 0x80);
+      if (seg.end < line.size()) REQUIRE((static_cast<unsigned char>(line[seg.end]) & 0xC0) != 0x80);
+      prev_end = seg.end;
+    }
+    REQUIRE(prev_end == line.size());
+  }
 }

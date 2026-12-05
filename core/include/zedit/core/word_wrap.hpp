@@ -12,7 +12,9 @@ struct WrapSegment {
   size_t end;
 };
 
-// Splits `line` into segments no wider than `max_chars`, preferring to
+// Splits `line` into segments of at most `max_chars` characters (UTF-8 code
+// points, i.e. screen columns -- not bytes; segment bounds are still byte
+// offsets and never fall inside a character), preferring to
 // break at the last space before the limit (soft wrap, matching how a
 // word processor wraps text) and falling back to a hard break mid-word
 // only when a single run has no space to break at (avoids unbounded

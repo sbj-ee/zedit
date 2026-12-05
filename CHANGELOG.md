@@ -7,6 +7,7 @@ zedit had no changelog before 1.8.0; earlier history is in the git log and the G
 - Fixed: after backspacing over a multibyte character in Insert mode, `.` repeated the insert with a stray byte (the first byte of the deleted character). The text recorded for repeat now loses the whole character, as the buffer does.
 - Fixed: Visual-mode `d`, `c`, `y` (and the other charwise operators) cut a multibyte character in half when it was the last character of the selection, leaving invalid UTF-8 in the buffer or the register. The selection now ends after the whole character.
 - Fixed: the Visual-mode highlight and the block cursor covered only the first byte of a multibyte character under them, so they looked too short on `é` or `😀`. Both now span the whole character, and the highlight matches exactly what the operators act on.
+- Fixed: with word wrap on, a long run of non-ASCII text with no spaces could be broken inside a character, showing it garbled across two rows. Wrapping also counted bytes against the pane width, so lines of non-ASCII text wrapped too early (2-byte letters at half the width). Wrap width now counts characters, and breaks always fall between characters.
 
 ## 1.10.0 — 2026-11-01
 
