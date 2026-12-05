@@ -2,6 +2,10 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.12.1 — 2026-12-05
+
+- The status line's word count is now recomputed only when the buffer changes, instead of copying and scanning the whole file every frame. Large files no longer slow down rendering while you move the cursor or the window redraws.
+
 ## 1.12.0 — 2026-12-05
 
 - The status line now shows a distinct "VI" badge when vi keybindings are on (the default; View > Vi Mode), followed by a color-coded mode badge: NORMAL, INSERT, VISUAL, VISUAL LINE, COMMAND, or SEARCH. The `-- NORMAL --` text is replaced by these badges; the cursor, line count, word count and file name still follow. zedit has no Replace mode.

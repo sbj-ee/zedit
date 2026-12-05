@@ -186,3 +186,26 @@ TEST_CASE("status info reports a dirty named file", "[status-line]") {
   REQUIRE(m.info.find("[+]") != std::string::npos);
   REQUIRE(m.info.find("1 word") != std::string::npos);
 }
+
+TEST_CASE("word count follows edits, undo, and separate buffers", "[status-line]") {
+  auto info = [](const Editor& e) { return status_line_model(e).info; };
+  Editor ed;
+  REQUIRE(info(ed).find("0 words") != std::string::npos);
+  type_char(ed, 'i');
+  for (char c : std::string("one two")) type_char(ed, c);
+  REQUIRE(info(ed).find("2 words") != std::string::npos);
+  // Asking again without an edit gives the same (cached) answer.
+  REQUIRE(info(ed).find("2 words") != std::string::npos);
+  for (char c : std::string(" three")) type_char(ed, c);
+  REQUIRE(info(ed).find("3 words") != std::string::npos);
+  press(ed, Key::Escape);
+  type_char(ed, 'u');
+  REQUIRE(info(ed).find("0 words") != std::string::npos);
+
+  // A different editor's buffer must not reuse the first one's count.
+  Editor other;
+  type_char(other, 'i');
+  type_char(other, 'x');
+  REQUIRE(info(other).find("1 word") != std::string::npos);
+  REQUIRE(info(ed).find("0 words") != std::string::npos);
+}

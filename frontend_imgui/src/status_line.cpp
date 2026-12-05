@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <cctype>
+#include <cstdint>
 #include <string>
 
 #include "theme.hpp"
@@ -16,10 +17,6 @@ using zedit::core::Mode;
 
 namespace {
 
-// Recomputed fresh each frame from the full buffer text rather than
-// maintained incrementally -- simplest correct approach, same tradeoff
-// already accepted elsewhere in this codebase (e.g. diff status), fine
-// for the modest file sizes this editor targets.
 size_t count_words(const std::string& text) {
   size_t count = 0;
   bool in_word = false;
@@ -35,10 +32,24 @@ size_t count_words(const std::string& text) {
   return count;
 }
 
+// Counting words means copying and scanning the whole buffer, so do it only
+// when the content changes rather than every frame. PieceTable::revision()
+// changes on every edit (undo/redo included) and is unique process-wide, so
+// one cache entry stays correct across buffer switches too.
+size_t cached_word_count(const zedit::core::PieceTable& buffer) {
+  static uint64_t cached_revision = 0;
+  static size_t cached_words = 0;
+  if (buffer.revision() != cached_revision) {
+    cached_words = count_words(buffer.to_string());
+    cached_revision = buffer.revision();
+  }
+  return cached_words;
+}
+
 std::string position_info(const Editor& ed) {
   Cursor c = ed.cursor();
   size_t total_lines = ed.buffer().line_count();
-  size_t words = count_words(ed.buffer().to_string());
+  size_t words = cached_word_count(ed.buffer());
   // Position/line-count/word-count come before the path rather than
   // after: they're always short, so keeping them first means they stay
   // visible even when a long path runs past the window's right edge and
