@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <optional>
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -17,6 +18,7 @@
 #endif
 #include "menu_bar.hpp"
 #include "recent_files.hpp"
+#include "dialog.hpp"
 #include "status_line.hpp"
 #include "theme.hpp"
 #include "update_ui.hpp"
@@ -214,15 +216,19 @@ void App::render_frame(ImGuiIO& io, UpdateUi& update_ui) {
     if (slash != std::string::npos) {
       label = label.substr(slash + 1);
     }
-    ImGui::Text("Recover unsaved changes to \"%s\"?", label.c_str());
+    const std::string recover_msg = "Recover unsaved changes to \"" + label + "\"?";
+    ImGui::Text("%s", recover_msg.c_str());
     ImGui::Spacing();
-    if (ImGui::Button("Recover", ImVec2(120, 0))) {
+    const float recover_bw = dialog_button_shared_width({"Recover", "Discard"});
+    ensure_dialog_min_width(std::max(ImGui::CalcTextSize(recover_msg.c_str()).x,
+                                     dialog_button_row_width(2, recover_bw)));
+    if (dialog_button("Recover", recover_bw)) {
       editor_.accept_recovery();
       ImGui::CloseCurrentPopup();
       recovery_popup_opened_ = false;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Discard", ImVec2(120, 0))) {
+    if (dialog_button("Discard", recover_bw)) {
       editor_.discard_recovery();
       ImGui::CloseCurrentPopup();
       recovery_popup_opened_ = false;
@@ -250,6 +256,40 @@ void App::render_quit_prompt() {
     ImGui::OpenPopup(kTitle);
   }
 
+  // Button labels (and therefore the min dialog width) depend on whether
+  // this buffer already has a name. Compute them before Begin so the
+  // size constraint is in place on the first frame.
+  std::optional<size_t> idx_for_width = editor_.first_dirty_buffer();
+  const char* save_label = "Save";
+  std::string quit_msg;
+  std::string others_msg;
+  int quit_button_count = 4;
+  if (idx_for_width) {
+    std::string name = editor_.buffer_filename(*idx_for_width);
+    const bool named = !name.empty();
+    save_label = named ? "Save" : "Save As...";
+    if (!named) {
+      name = "[No Name]";
+    } else if (auto slash = name.find_last_of("/\\"); slash != std::string::npos) {
+      name = name.substr(slash + 1);
+    }
+    quit_msg = "Save changes to \"" + name + "\" before quitting?";
+    size_t others = 0;
+    for (size_t i = *idx_for_width + 1; i < editor_.buffer_count(); ++i) {
+      if (editor_.buffer_dirty(i)) ++others;
+    }
+    if (others > 0) {
+      others_msg = std::to_string(others) + " other buffer" + (others == 1 ? "" : "s") +
+                   " also unsaved.";
+    }
+  }
+  const float quit_bw =
+      dialog_button_shared_width({save_label, "Don't Save", "Discard All & Quit", "Cancel"});
+  const float quit_row = dialog_button_row_width(quit_button_count, quit_bw);
+  const float quit_text = std::max(ImGui::CalcTextSize(quit_msg.c_str()).x,
+                                   ImGui::CalcTextSize(others_msg.c_str()).x);
+  prepare_dialog_min_width(kTitle, std::max(quit_row, quit_text));
+
   if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     return;
   }
@@ -267,28 +307,19 @@ void App::render_quit_prompt() {
     editor_.switch_to_buffer(*idx);  // so Save As and the user see this buffer
   }
 
-  std::string name = editor_.buffer_filename(*idx);
-  const bool named = !name.empty();
-  if (!named) {
-    name = "[No Name]";
-  } else if (auto slash = name.find_last_of("/\\"); slash != std::string::npos) {
-    name = name.substr(slash + 1);
-  }
-  size_t others = 0;
-  for (size_t i = *idx + 1; i < editor_.buffer_count(); ++i) {
-    if (editor_.buffer_dirty(i)) ++others;
-  }
+  const bool named = !editor_.buffer_filename(*idx).empty();
 
-  ImGui::Text("Save changes to \"%s\" before quitting?", name.c_str());
-  if (others > 0) {
-    ImGui::TextDisabled("%zu other buffer%s also unsaved.", others, others == 1 ? "" : "s");
+  ImGui::Text("%s", quit_msg.c_str());
+  if (!others_msg.empty()) {
+    ImGui::TextDisabled("%s", others_msg.c_str());
   }
   if (!save_error.empty()) {
     ImGui::TextColored(ImVec4(0.9f, 0.35f, 0.35f, 1.0f), "%s", save_error.c_str());
   }
   ImGui::Spacing();
+  ensure_dialog_min_width(std::max(quit_row, quit_text));
 
-  if (ImGui::Button(named ? "Save" : "Save As...", ImVec2(110, 0))) {
+  if (dialog_button(save_label, quit_bw)) {
     if (named) {
       try {
         editor_.save();
@@ -302,18 +333,18 @@ void App::render_quit_prompt() {
     }
   }
   ImGui::SameLine();
-  if (ImGui::Button("Don't Save", ImVec2(110, 0))) {
+  if (dialog_button("Don't Save", quit_bw)) {
     editor_.discard_buffer();
     save_error.clear();
   }
   ImGui::SameLine();
-  if (ImGui::Button("Discard All & Quit", ImVec2(150, 0))) {
+  if (dialog_button("Discard All & Quit", quit_bw)) {
     editor_.request_quit();
     editor_.cancel_quit_prompt();
     ImGui::CloseCurrentPopup();
   }
   ImGui::SameLine();
-  if (ImGui::Button("Cancel", ImVec2(110, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+  if (dialog_button("Cancel", quit_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
     editor_.cancel_quit_prompt();
     ImGui::CloseCurrentPopup();
   }

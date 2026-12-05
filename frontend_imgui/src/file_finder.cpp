@@ -1,4 +1,5 @@
 #include "file_finder.hpp"
+#include "dialog.hpp"
 
 #include <imgui.h>
 
@@ -157,6 +158,8 @@ std::optional<fs::path> resolve_typed_root(const fs::path& current_root, const c
 // diff-with is the only thing that differs between the two popups).
 void render_fuzzy_picker(Editor& ed, const char* popup_name, FinderState& state,
                           const std::function<void(Editor&, const std::string&)>& on_select) {
+  const float finder_bw = dialog_button_width("Cancel");
+  prepare_dialog_min_width(popup_name, finder_bw);
   if (!ImGui::BeginPopupModal(popup_name, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     // Reset on close so the next open re-scans instead of reusing a
     // possibly-stale file list from wherever the last session left off.
@@ -249,7 +252,8 @@ void render_fuzzy_picker(Editor& ed, const char* popup_name, FinderState& state,
   }
   ImGui::EndChild();
 
-  bool cancelled = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+  ensure_dialog_min_width(finder_bw);
+  bool cancelled = dialog_button("Cancel", finder_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape);
 
   if (confirmed && state.selected_index >= 0 &&
       state.selected_index < static_cast<int>(state.filtered.size())) {

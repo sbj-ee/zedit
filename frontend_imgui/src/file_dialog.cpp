@@ -1,4 +1,5 @@
 #include "file_dialog.hpp"
+#include "dialog.hpp"
 
 #include <imgui.h>
 
@@ -182,6 +183,8 @@ void render_open_file_popup(Editor& ed) {
   static bool initialized = false;
   static std::string error_message;
 
+  const float open_file_bw = dialog_button_shared_width({"Open", "Cancel"});
+  prepare_dialog_min_width("Open File", std::max(kBrowserWidth, dialog_button_row_width(2, open_file_bw)));
   if (!ImGui::BeginPopupModal("Open File", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     // Not open (or just closed) this frame -- reset so the next time it
     // opens, it re-seeds from the editor's current file instead of
@@ -228,9 +231,10 @@ void render_open_file_popup(Editor& ed) {
     ImGui::SetTooltip("%s", path_buf.data());
   }
   ImGui::PopItemWidth();
-  confirmed = ImGui::Button("Open") || confirmed || confirmed_by_doubleclick;
+  ensure_dialog_min_width(std::max(kBrowserWidth, dialog_button_row_width(2, open_file_bw)));
+  confirmed = dialog_button("Open", open_file_bw) || confirmed || confirmed_by_doubleclick;
   ImGui::SameLine();
-  bool cancelled = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+  bool cancelled = dialog_button("Cancel", open_file_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape);
 
   if (confirmed && path_buf[0] != '\0') {
     try {
@@ -260,6 +264,8 @@ void render_save_as_popup(Editor& ed) {
   static bool initialized = false;
   static std::string error_message;
 
+  const float save_as_bw = dialog_button_shared_width({"Save", "Cancel"});
+  prepare_dialog_min_width("Save As", std::max(kBrowserWidth, dialog_button_row_width(2, save_as_bw)));
   if (!ImGui::BeginPopupModal("Save As", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     initialized = false;
     return;
@@ -296,9 +302,10 @@ void render_save_as_popup(Editor& ed) {
   bool confirmed = ImGui::InputText("##Filename", filename_buf.data(), filename_buf.size(),
                                      ImGuiInputTextFlags_EnterReturnsTrue);
   ImGui::PopItemWidth();
-  confirmed = ImGui::Button("Save") || confirmed || confirmed_by_doubleclick;
+  ensure_dialog_min_width(std::max(kBrowserWidth, dialog_button_row_width(2, save_as_bw)));
+  confirmed = dialog_button("Save", save_as_bw) || confirmed || confirmed_by_doubleclick;
   ImGui::SameLine();
-  bool cancelled = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+  bool cancelled = dialog_button("Cancel", save_as_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape);
 
   if (confirmed && filename_buf[0] != '\0') {
     std::string full = (current_dir / filename_buf.data()).string();
@@ -329,6 +336,8 @@ void render_compare_with_popup(Editor& ed) {
   static bool initialized = false;
   static std::string error_message;
 
+  const float compare_with_bw = dialog_button_shared_width({"Compare", "Cancel"});
+  prepare_dialog_min_width("Compare With", std::max(kBrowserWidth, dialog_button_row_width(2, compare_with_bw)));
   if (!ImGui::BeginPopupModal("Compare With", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     initialized = false;
     return;
@@ -364,9 +373,10 @@ void render_compare_with_popup(Editor& ed) {
     ImGui::SetTooltip("%s", path_buf.data());
   }
   ImGui::PopItemWidth();
-  confirmed = ImGui::Button("Compare") || confirmed || confirmed_by_doubleclick;
+  ensure_dialog_min_width(std::max(kBrowserWidth, dialog_button_row_width(2, compare_with_bw)));
+  confirmed = dialog_button("Compare", compare_with_bw) || confirmed || confirmed_by_doubleclick;
   ImGui::SameLine();
-  bool cancelled = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+  bool cancelled = dialog_button("Cancel", compare_with_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape);
 
   if (confirmed && path_buf[0] != '\0') {
     try {
