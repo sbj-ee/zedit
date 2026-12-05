@@ -209,3 +209,28 @@ TEST_CASE("word count follows edits, undo, and separate buffers", "[status-line]
   REQUIRE(info(other).find("1 word") != std::string::npos);
   REQUIRE(info(ed).find("0 words") != std::string::npos);
 }
+
+TEST_CASE("word count is per buffer when switching buffers in one editor", "[status-line]") {
+  auto info = [](const Editor& e) { return status_line_model(e).info; };
+  auto type_text = [](Editor& e, const std::string& text) {
+    press(e, Key::Escape);
+    type_char(e, 'i');
+    for (char c : text) type_char(e, c);
+    press(e, Key::Escape);
+  };
+  Editor ed;
+  type_text(ed, "one two");
+  ed.new_buffer();
+  REQUIRE(ed.buffer_count() == 2);
+  REQUIRE(ed.current_buffer_index() == 1);
+  REQUIRE(info(ed).find("0 words") != std::string::npos);
+  type_text(ed, "a b c");
+  REQUIRE(info(ed).find("3 words") != std::string::npos);
+
+  ed.switch_to_buffer(0);
+  REQUIRE(info(ed).find("2 words") != std::string::npos);
+  ed.switch_to_buffer(1);
+  REQUIRE(info(ed).find("3 words") != std::string::npos);
+  ed.prev_buffer();
+  REQUIRE(info(ed).find("2 words") != std::string::npos);
+}
