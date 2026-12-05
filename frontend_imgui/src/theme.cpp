@@ -83,6 +83,19 @@ ImU32 default_for_name(std::string_view name) {
   // Using "border" here made every pane about as bright as the focused one.
   if (name == "inactive_border") return IM_COL32(42, 63, 52, 255);
   if (name == "status_bar") return IM_COL32(30, 52, 40, 255);
+  // Status-line badges. The "VI" mark is a slightly brighter green than the
+  // status bar, still in the same family. Mode colors are distinct from each
+  // other and from the bar so the current mode is obvious at a glance:
+  // green for Normal, gold for Insert, blue for Visual, a deeper blue for
+  // Visual Line, purple for the command line, and orange for search.
+  if (name == "vi_badge") return IM_COL32(42, 90, 64, 255);
+  if (name == "mode_normal") return IM_COL32(61, 143, 99, 255);
+  if (name == "mode_insert") return IM_COL32(212, 160, 23, 255);
+  if (name == "mode_visual") return IM_COL32(102, 143, 230, 255);
+  if (name == "mode_visual_line") return IM_COL32(91, 111, 191, 255);
+  if (name == "mode_command") return IM_COL32(138, 108, 191, 255);
+  if (name == "mode_search") return IM_COL32(196, 132, 58, 255);
+  if (name == "mode_selection") return IM_COL32(102, 143, 230, 255);
   return IM_COL32(220, 220, 220, 255);  // "text" and anything unrecognized
 }
 
@@ -108,6 +121,16 @@ ImU32 border_color() { return color_for_name("border"); }
 ImU32 focus_border_color() { return color_for_name("focus_border"); }
 ImU32 inactive_border_color() { return color_for_name("inactive_border"); }
 ImU32 status_bar_color() { return color_for_name("status_bar"); }
+
+ImU32 theme_color(std::string_view name) { return color_for_name(name); }
+
+ImU32 contrasting_text_color(ImU32 background) {
+  ImVec4 c = ImGui::ColorConvertU32ToFloat4(background);
+  const float lum = 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z;
+  // Gold Insert (and any similarly bright badge) gets dark text; the others
+  // are mid-to-dark and get light text.
+  return lum > 0.55f ? IM_COL32(26, 22, 8, 255) : IM_COL32(236, 240, 236, 255);
+}
 
 void apply_chrome_style(ImGuiStyle& style) {
   style.Colors[ImGuiCol_MenuBarBg] = ImGui::ColorConvertU32ToFloat4(menu_bar_color());

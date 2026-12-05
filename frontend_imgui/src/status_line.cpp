@@ -35,6 +35,29 @@ size_t count_words(const std::string& text) {
   return count;
 }
 
+std::string position_info(const Editor& ed) {
+  Cursor c = ed.cursor();
+  size_t total_lines = ed.buffer().line_count();
+  size_t words = count_words(ed.buffer().to_string());
+  // Position/line-count/word-count come before the path rather than
+  // after: they're always short, so keeping them first means they stay
+  // visible even when a long path runs past the window's right edge and
+  // gets clipped (this window has no horizontal scrolling).
+  std::string out;
+  out += std::to_string(c.line + 1);
+  out += ":";
+  out += std::to_string(c.col + 1);
+  out += "  ";
+  out += std::to_string(total_lines);
+  out += total_lines == 1 ? " line" : " lines";
+  out += "  ";
+  out += std::to_string(words);
+  out += words == 1 ? " word  " : " words  ";
+  out += ed.filename().empty() ? "[No Name]" : ed.filename();
+  if (ed.dirty()) out += " [+]";
+  return out;
+}
+
 // Fills the strip from the cursor down to the bottom of the current window
 // (inside its border) with the status_bar color, plus a rule along its top
 // edge in the border color, so the status line reads as a bar rather than
@@ -53,59 +76,99 @@ void draw_status_background() {
   draw_list->AddLine(ImVec2(left, top), ImVec2(right, top), border_color());
 }
 
+// A compact rounded label. Returns the width it occupied, and leaves the
+// cursor just after it so the caller can SameLine.
+void draw_badge(const char* text, ImU32 bg) {
+  const ImVec2 text_size = ImGui::CalcTextSize(text);
+  const float pad_x = 6.0f;
+  const float pad_y = 1.0f;
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const ImVec2 wh(text_size.x + pad_x * 2.0f, text_size.y + pad_y * 2.0f);
+  ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + wh.x, p.y + wh.y), bg, 3.0f);
+  ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + pad_x, p.y + pad_y),
+                                      contrasting_text_color(bg), text);
+  ImGui::Dummy(wh);
+}
+
 }  // namespace
+
+StatusLineModel status_line_model(const Editor& ed) {
+  StatusLineModel m;
+  const bool vi = ed.editing_style() == EditingStyle::Vim;
+  m.vi_badge = vi;
+
+  if (ed.mode() == Mode::CommandLine || ed.mode() == Mode::Search) {
+    m.input_active = true;
+    m.input_prefix = ed.line_input_prefix();
+    m.input = ed.command_line_buffer();
+    if (ed.mode() == Mode::CommandLine) {
+      m.mode_label = "COMMAND";
+      m.mode_color_key = "mode_command";
+    } else {
+      m.mode_label = "SEARCH";
+      m.mode_color_key = "mode_search";
+    }
+    // In gedit style these modes aren't part of the usual typing flow, but
+    // if they appear, the input still takes the bar -- just without a VI
+    // badge (vi_badge is already false).
+    return m;
+  }
+
+  m.info = position_info(ed);
+
+  if (vi) {
+    switch (ed.mode()) {
+      case Mode::Insert:
+        m.mode_label = "INSERT";
+        m.mode_color_key = "mode_insert";
+        break;
+      case Mode::Visual:
+        m.mode_label = "VISUAL";
+        m.mode_color_key = "mode_visual";
+        break;
+      case Mode::VisualLine:
+        m.mode_label = "VISUAL LINE";
+        m.mode_color_key = "mode_visual_line";
+        break;
+      default:
+        m.mode_label = "NORMAL";
+        m.mode_color_key = "mode_normal";
+        break;
+    }
+  } else if (ed.mode() == Mode::Visual || ed.mode() == Mode::VisualLine) {
+    // Gedit style has no vim modes to report -- a permanent "INSERT" would
+    // just be noise for someone who chose gedit style specifically to not
+    // think about modes. A "SELECTION" badge during an active selection is
+    // still worth showing, since text visibly highlighting without an
+    // obvious cause is more confusing than a state label would be.
+    m.mode_label = "SELECTION";
+    m.mode_color_key = "mode_selection";
+  }
+  return m;
+}
 
 void render_status_line(const Editor& ed) {
   draw_status_background();
-  if (ed.mode() == Mode::CommandLine || ed.mode() == Mode::Search) {
-    ImGui::Text("%c%s", ed.line_input_prefix(), ed.command_line_buffer().c_str());
-    return;
+  const StatusLineModel m = status_line_model(ed);
+
+  bool any_badge = false;
+  if (m.vi_badge) {
+    draw_badge("VI", theme_color("vi_badge"));
+    any_badge = true;
+  }
+  if (!m.mode_label.empty()) {
+    if (any_badge) ImGui::SameLine(0.0f, 6.0f);
+    draw_badge(m.mode_label.c_str(), theme_color(m.mode_color_key));
+    any_badge = true;
   }
 
-  // Gedit style has no vim modes to report -- showing "-- INSERT --"
-  // permanently (the only mode gedit style is ever actually in, besides
-  // a transient selection) would just be noise for someone who chose
-  // gedit style specifically to not think about modes. A "-- SELECTION
-  // --" indicator during an active selection is still worth showing,
-  // since text visibly highlighting without an obvious cause is more
-  // confusing than a state label would be.
-  bool gedit_style = ed.editing_style() == EditingStyle::Gedit;
-  bool has_selection = ed.mode() == Mode::Visual || ed.mode() == Mode::VisualLine;
-
-  std::string mode_prefix;
-  if (gedit_style) {
-    if (has_selection) {
-      mode_prefix = "-- SELECTION --  ";
-    }
+  if (m.input_active) {
+    if (any_badge) ImGui::SameLine(0.0f, 8.0f);
+    ImGui::Text("%c%s", m.input_prefix, m.input.c_str());
   } else {
-    const char* mode_name = "NORMAL";
-    switch (ed.mode()) {
-      case Mode::Insert:
-        mode_name = "INSERT";
-        break;
-      case Mode::Visual:
-        mode_name = "VISUAL";
-        break;
-      case Mode::VisualLine:
-        mode_name = "VISUAL LINE";
-        break;
-      default:
-        break;
-    }
-    mode_prefix = std::string("-- ") + mode_name + " --  ";
+    if (any_badge) ImGui::SameLine(0.0f, 8.0f);
+    ImGui::TextUnformatted(m.info.c_str());
   }
-
-  Cursor c = ed.cursor();
-  size_t total_lines = ed.buffer().line_count();
-  size_t words = count_words(ed.buffer().to_string());
-  // Position/line-count/word-count come before the path rather than
-  // after: they're always short, so keeping them first means they stay
-  // visible even when a long path runs past the window's right edge and
-  // gets clipped (this window has no horizontal scrolling).
-  ImGui::Text("%s%zu:%zu  %zu line%s  %zu word%s  %s%s", mode_prefix.c_str(), c.line + 1,
-              c.col + 1, total_lines, total_lines == 1 ? "" : "s", words, words == 1 ? "" : "s",
-              ed.filename().empty() ? "[No Name]" : ed.filename().c_str(),
-              ed.dirty() ? " [+]" : "");
 
   if (!ed.last_error().empty()) {
     ImGui::TextColored(ImVec4(0.9f, 0.35f, 0.35f, 1.0f), "%s",

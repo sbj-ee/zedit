@@ -16,6 +16,14 @@ the theme and can be changed from `init.lua` with `zedit.set_color()`:
 | `focus_border` | border of the focused pane when the window is split                   | `#668fe6` |
 | `inactive_border` | border of the other panes when the window is split                 | `#2a3f34` |
 | `status_bar`   | status line background                                                | `#1e3428` |
+| `vi_badge`     | "VI" badge on the status line, shown when vi keybindings are on       | `#2a5a40` |
+| `mode_normal`  | NORMAL mode badge                                                     | `#3d8f63` |
+| `mode_insert`  | INSERT mode badge                                                     | `#d4a017` |
+| `mode_visual`  | VISUAL mode badge                                                     | `#668fe6` |
+| `mode_visual_line` | VISUAL LINE mode badge                                            | `#5b6fbf` |
+| `mode_command` | COMMAND mode badge (the `:` line)                                     | `#8a6cbf` |
+| `mode_search`  | SEARCH mode badge (the `/` line)                                      | `#c4843a` |
+| `mode_selection` | SELECTION badge in gedit style, while a selection is active         | `#668fe6` |
 
 The editor background is near-black (about `#0f0f0f`), and the defaults are a
 muted green family chosen to stand out from it without competing with the

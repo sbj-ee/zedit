@@ -2,6 +2,12 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.12.0 — 2026-12-05
+
+- The status line now shows a distinct "VI" badge when vi keybindings are on (the default; View > Vi Mode), followed by a color-coded mode badge: NORMAL, INSERT, VISUAL, VISUAL LINE, COMMAND, or SEARCH. The `-- NORMAL --` text is replaced by these badges; the cursor, line count, word count and file name still follow. zedit has no Replace mode.
+- In gedit style (Vi Mode off) there is still no permanent mode label -- only a "SELECTION" badge while a selection is active -- so the status line stays quiet for people who turned modal editing off.
+- New theme color keys for `zedit.set_color()`: `vi_badge` (default `#2a5a40`), `mode_normal` (`#3d8f63`), `mode_insert` (`#d4a017`), `mode_visual` (`#668fe6`), `mode_visual_line` (`#5b6fbf`), `mode_command` (`#8a6cbf`), `mode_search` (`#c4843a`), and `mode_selection` (`#668fe6`). Badge text is chosen automatically for contrast (dark on the gold Insert badge, light on the others).
+
 ## 1.11.1 — 2026-12-05
 
 - Release: the publish job now runs in the protected `release` GitHub environment, so publishing a release waits for the owner's approval and only `v*` tags can deploy. The minisign signing secrets (`MINISIGN_SECRET_KEY`, `MINISIGN_PASSWORD`) move from repository secrets to that environment; `docs/RELEASING.md` has the new `gh secret set --env release` commands. No change to the editor itself.
