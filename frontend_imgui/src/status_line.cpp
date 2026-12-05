@@ -5,6 +5,8 @@
 #include <cctype>
 #include <string>
 
+#include "theme.hpp"
+
 namespace zedit::frontend {
 
 using zedit::core::Cursor;
@@ -33,9 +35,28 @@ size_t count_words(const std::string& text) {
   return count;
 }
 
+// Fills the strip from the cursor down to the bottom of the current window
+// (inside its border) with the status_bar color, plus a rule along its top
+// edge in the border color, so the status line reads as a bar rather than
+// text floating on the editor background. Drawn first, so the text lands on
+// top of it.
+void draw_status_background() {
+  ImDrawList* draw_list = ImGui::GetWindowDrawList();
+  ImVec2 win_pos = ImGui::GetWindowPos();
+  ImVec2 win_size = ImGui::GetWindowSize();
+  float border = ImGui::GetStyle().WindowBorderSize;
+  float top = ImGui::GetCursorScreenPos().y - 2.0f;
+  float left = win_pos.x + border;
+  float right = win_pos.x + win_size.x - border;
+  float bottom = win_pos.y + win_size.y - border;
+  draw_list->AddRectFilled(ImVec2(left, top), ImVec2(right, bottom), status_bar_color());
+  draw_list->AddLine(ImVec2(left, top), ImVec2(right, top), border_color());
+}
+
 }  // namespace
 
 void render_status_line(const Editor& ed) {
+  draw_status_background();
   if (ed.mode() == Mode::CommandLine || ed.mode() == Mode::Search) {
     ImGui::Text("%c%s", ed.line_input_prefix(), ed.command_line_buffer().c_str());
     return;

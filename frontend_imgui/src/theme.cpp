@@ -70,6 +70,15 @@ ImU32 default_for_name(std::string_view name) {
   // competing with the surrounding text for attention the way a
   // full-brightness glyph color would.
   if (name == "whitespace") return IM_COL32(120, 120, 120, 90);
+  // Window chrome. The editor background is near-black (about #0f0f0f), and
+  // ImGui's stock dark menu bar (#242424) and 50%-alpha border (about #35353c
+  // over that) nearly vanish into it. These are a muted zterminal-green
+  // family: a dark green-tinted bar and strip, and a mid green frame that
+  // reads clearly without competing with the text.
+  if (name == "menu_bar") return IM_COL32(36, 64, 48, 255);
+  if (name == "border") return IM_COL32(61, 143, 99, 255);
+  if (name == "focus_border") return IM_COL32(102, 143, 230, 255);
+  if (name == "status_bar") return IM_COL32(30, 52, 40, 255);
   return IM_COL32(220, 220, 220, 255);  // "text" and anything unrecognized
 }
 
@@ -89,6 +98,18 @@ ImU32 color_for_severity(DiagnosticSeverity severity) {
 }
 
 ImU32 whitespace_dot_color() { return color_for_name("whitespace"); }
+
+ImU32 menu_bar_color() { return color_for_name("menu_bar"); }
+ImU32 border_color() { return color_for_name("border"); }
+ImU32 focus_border_color() { return color_for_name("focus_border"); }
+ImU32 status_bar_color() { return color_for_name("status_bar"); }
+
+void apply_chrome_style(ImGuiStyle& style) {
+  style.Colors[ImGuiCol_MenuBarBg] = ImGui::ColorConvertU32ToFloat4(menu_bar_color());
+  style.Colors[ImGuiCol_Border] = ImGui::ColorConvertU32ToFloat4(border_color());
+}
+
+void clear_color_overrides() { g_overrides.clear(); }
 
 void apply_color_overrides(const std::unordered_map<std::string, RgbColor>& colors) {
   for (const auto& [name, rgb] : colors) {

@@ -13,6 +13,7 @@
 #include "file_finder.hpp"
 #include "find_replace_dialog.hpp"
 #include "recent_files.hpp"
+#include "theme.hpp"
 #include "update_ui.hpp"
 #include "open_url.hpp"
 #include "zedit/core/file_io.hpp"
@@ -285,6 +286,13 @@ void render_menu_bar(Editor& ed, ImTextureID icon_texture, bool& word_wrap,
       ImGui::EndMenu();
     }
 
+    // A rule along the bottom edge in the theme's border color, so the bar
+    // is separated from the near-black editor below it.
+    ImVec2 bar_pos = ImGui::GetWindowPos();
+    ImVec2 bar_size = ImGui::GetWindowSize();
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(bar_pos.x, bar_pos.y + bar_size.y - 1.0f),
+                                        ImVec2(bar_pos.x + bar_size.x, bar_pos.y + bar_size.y - 1.0f),
+                                        border_color());
     ImGui::EndMainMenuBar();
   }
 

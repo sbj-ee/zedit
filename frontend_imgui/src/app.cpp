@@ -18,6 +18,7 @@
 #include "menu_bar.hpp"
 #include "recent_files.hpp"
 #include "status_line.hpp"
+#include "theme.hpp"
 #include "update_ui.hpp"
 
 namespace zedit::frontend {
@@ -151,7 +152,7 @@ void App::render_frame(ImGuiIO& io, UpdateUi& update_ui) {
 
     ImGui::PushID(static_cast<int>(i));
     if (focused && window_count > 1) {
-      ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.40f, 0.55f, 0.90f, 1.0f));
+      ImGui::PushStyleColor(ImGuiCol_Border, focus_border_color());
     }
     bool clicked = text_views_[i].render(editor_, font_, pane_height, pane_width, word_wrap_,
                                           show_whitespace_);
