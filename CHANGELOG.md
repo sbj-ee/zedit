@@ -2,6 +2,10 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.11.1 — 2026-12-05
+
+- Release: the publish job now runs in the protected `release` GitHub environment, so publishing a release waits for the owner's approval and only `v*` tags can deploy. The minisign signing secrets (`MINISIGN_SECRET_KEY`, `MINISIGN_PASSWORD`) move from repository secrets to that environment; `docs/RELEASING.md` has the new `gh secret set --env release` commands. No change to the editor itself.
+
 ## 1.11.0 — 2026-12-05
 
 - The menu bar, editor frame and status line are now clearly visible against the near-black editor background. They had blended into it: ImGui's stock dark menu bar (#242424) and half-transparent gray frame sat only a few shades above the #0f0f0f editor. New defaults are a muted green family: menu bar `#244030`, border `#3d8f63`, status bar `#1e3428`.

@@ -173,6 +173,10 @@ jobs:
     name: Publish ${{ github.ref_name }}
     needs: [linux, macos]
     runs-on: ubuntu-24.04
+    # The signing secrets live in the protected "release" environment: this
+    # job waits for sbj-ee to approve the deployment, and only v* tags may
+    # deploy to it. See docs/RELEASING.md.
+    environment: release
     permissions:
       contents: write # gh release create
     steps:
