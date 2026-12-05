@@ -151,12 +151,17 @@ void App::render_frame(ImGuiIO& io, UpdateUi& update_ui) {
     bool focused = (i == real_current);
 
     ImGui::PushID(static_cast<int>(i));
-    if (focused && window_count > 1) {
-      ImGui::PushStyleColor(ImGuiCol_Border, focus_border_color());
+    // Split window: the focused pane gets focus_border and the others the dim
+    // inactive_border, so focus is obvious. A single pane keeps the style's
+    // own border color (the theme's "border").
+    const bool split = window_count > 1;
+    if (split) {
+      ImGui::PushStyleColor(ImGuiCol_Border,
+                            focused ? focus_border_color() : inactive_border_color());
     }
     bool clicked = text_views_[i].render(editor_, font_, pane_height, pane_width, word_wrap_,
                                           show_whitespace_);
-    if (focused && window_count > 1) {
+    if (split) {
       ImGui::PopStyleColor();
     }
     ImGui::PopID();

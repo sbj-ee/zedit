@@ -14,6 +14,7 @@ the theme and can be changed from `init.lua` with `zedit.set_color()`:
 | `menu_bar`     | menu bar background (File / Edit / View / Tools / Help)               | `#244030` |
 | `border`       | editor frame, popup/dialog borders, the rule under the menu bar and above the status line | `#3d8f63` |
 | `focus_border` | border of the focused pane when the window is split                   | `#668fe6` |
+| `inactive_border` | border of the other panes when the window is split                 | `#2a3f34` |
 | `status_bar`   | status line background                                                | `#1e3428` |
 
 The editor background is near-black (about `#0f0f0f`), and the defaults are a

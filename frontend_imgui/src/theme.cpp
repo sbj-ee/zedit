@@ -78,6 +78,10 @@ ImU32 default_for_name(std::string_view name) {
   if (name == "menu_bar") return IM_COL32(36, 64, 48, 255);
   if (name == "border") return IM_COL32(61, 143, 99, 255);
   if (name == "focus_border") return IM_COL32(102, 143, 230, 255);
+  // Unfocused panes in a split window: a dim green, well below both "border"
+  // and "focus_border", so the focused pane is the one that stands out.
+  // Using "border" here made every pane about as bright as the focused one.
+  if (name == "inactive_border") return IM_COL32(42, 63, 52, 255);
   if (name == "status_bar") return IM_COL32(30, 52, 40, 255);
   return IM_COL32(220, 220, 220, 255);  // "text" and anything unrecognized
 }
@@ -102,6 +106,7 @@ ImU32 whitespace_dot_color() { return color_for_name("whitespace"); }
 ImU32 menu_bar_color() { return color_for_name("menu_bar"); }
 ImU32 border_color() { return color_for_name("border"); }
 ImU32 focus_border_color() { return color_for_name("focus_border"); }
+ImU32 inactive_border_color() { return color_for_name("inactive_border"); }
 ImU32 status_bar_color() { return color_for_name("status_bar"); }
 
 void apply_chrome_style(ImGuiStyle& style) {

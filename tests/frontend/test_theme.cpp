@@ -7,7 +7,8 @@
 #include "theme.hpp"
 #include "zedit/core/config.hpp"
 
-// Window-chrome theme keys (menu_bar, border, focus_border, status_bar): see
+// Window-chrome theme keys (menu_bar, border, focus_border, inactive_border,
+// status_bar): see
 // frontend_imgui/src/theme.cpp and docs/window-chrome.md. Headless -- these
 // only read ImU32 values and ImGuiStyle, no ImGui context needed.
 
@@ -40,6 +41,7 @@ TEST_CASE("chrome defaults are clearly lighter than the editor background", "[th
   REQUIRE(luminance(border_color()) > kEditorBg + 0.20f);
   REQUIRE(luminance(status_bar_color()) > kEditorBg + 0.08f);
   REQUIRE(luminance(focus_border_color()) > kEditorBg + 0.20f);
+  REQUIRE(luminance(inactive_border_color()) > kEditorBg + 0.10f);
   // Borders are opaque, so they don't fade into the background.
   REQUIRE(((border_color() >> IM_COL32_A_SHIFT) & 0xFF) == 255);
 }
@@ -50,11 +52,22 @@ TEST_CASE("chrome colors can be overridden by their theme keys", "[theme]") {
   apply_color_overrides({{"menu_bar", RgbColor{1, 2, 3}},
                          {"border", RgbColor{4, 5, 6}},
                          {"focus_border", RgbColor{7, 8, 9}},
-                         {"status_bar", RgbColor{10, 11, 12}}});
+                         {"status_bar", RgbColor{10, 11, 12}},
+                         {"inactive_border", RgbColor{13, 14, 15}}});
   REQUIRE(menu_bar_color() == IM_COL32(1, 2, 3, 255));
   REQUIRE(border_color() == IM_COL32(4, 5, 6, 255));
   REQUIRE(focus_border_color() == IM_COL32(7, 8, 9, 255));
   REQUIRE(status_bar_color() == IM_COL32(10, 11, 12, 255));
+  REQUIRE(inactive_border_color() == IM_COL32(13, 14, 15, 255));
+}
+
+TEST_CASE("in a split window the focused pane's border stands out", "[theme]") {
+  ClearOverrides guard;
+  using namespace zedit::frontend;
+  // The regression this guards: unfocused panes used "border", which is about
+  // as bright as "focus_border", so only hue told them apart.
+  REQUIRE(luminance(focus_border_color()) > luminance(inactive_border_color()) + 0.25f);
+  REQUIRE(luminance(border_color()) > luminance(inactive_border_color()) + 0.15f);
 }
 
 TEST_CASE("overriding a syntax color leaves the chrome defaults alone", "[theme]") {

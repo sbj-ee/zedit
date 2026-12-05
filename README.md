@@ -220,6 +220,7 @@ them like any other color (defaults shown):
 zedit.set_color("menu_bar", "#244030")      -- menu bar background
 zedit.set_color("border", "#3d8f63")        -- editor frame, popup/dialog borders, rule under the menu bar
 zedit.set_color("focus_border", "#668fe6")  -- focused pane's border when the window is split
+zedit.set_color("inactive_border", "#2a3f34")  -- the other panes' borders when split
 zedit.set_color("status_bar", "#1e3428")    -- status line background
 ```
 
