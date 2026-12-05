@@ -101,16 +101,18 @@ StatusLineModel status_line_model(const Editor& ed) {
     m.input_active = true;
     m.input_prefix = ed.line_input_prefix();
     m.input = ed.command_line_buffer();
-    if (ed.mode() == Mode::CommandLine) {
-      m.mode_label = "COMMAND";
-      m.mode_color_key = "mode_command";
-    } else {
-      m.mode_label = "SEARCH";
-      m.mode_color_key = "mode_search";
-    }
     // In gedit style these modes aren't part of the usual typing flow, but
-    // if they appear, the input still takes the bar -- just without a VI
-    // badge (vi_badge is already false).
+    // if they appear, the input still takes the bar -- without a VI badge or
+    // a mode badge, since gedit style shows no mode labels besides SELECTION.
+    if (vi) {
+      if (ed.mode() == Mode::CommandLine) {
+        m.mode_label = "COMMAND";
+        m.mode_color_key = "mode_command";
+      } else {
+        m.mode_label = "SEARCH";
+        m.mode_color_key = "mode_search";
+      }
+    }
     return m;
   }
 

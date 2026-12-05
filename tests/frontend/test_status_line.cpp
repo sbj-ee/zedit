@@ -2,6 +2,7 @@
 #include <imgui.h>
 
 #include <cmath>
+#include <string_view>
 
 #include "status_line.hpp"
 #include "theme.hpp"
@@ -153,6 +154,13 @@ TEST_CASE("mode badge colors are distinct, themable, and readable", "[status-lin
     REQUIRE(std::abs(luminance(bg) - luminance(bar)) > 0.05f);
     ImU32 fg = contrasting_text_color(bg);
     REQUIRE(std::abs(luminance(fg) - luminance(bg)) > 0.35f);
+  }
+  // Only the gold Insert badge gets dark text, as documented; every other
+  // default badge gets light text.
+  for (const char* key : keys) {
+    INFO(key);
+    const bool dark_text = luminance(contrasting_text_color(theme_color(key))) < 0.5f;
+    REQUIRE(dark_text == (std::string_view(key) == "mode_insert"));
   }
   // Insert (gold) is clearly brighter than Normal (green).
   REQUIRE(luminance(theme_color("mode_insert")) > luminance(theme_color("mode_normal")));

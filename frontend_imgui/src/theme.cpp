@@ -127,9 +127,11 @@ ImU32 theme_color(std::string_view name) { return color_for_name(name); }
 ImU32 contrasting_text_color(ImU32 background) {
   ImVec4 c = ImGui::ColorConvertU32ToFloat4(background);
   const float lum = 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z;
-  // Gold Insert (and any similarly bright badge) gets dark text; the others
-  // are mid-to-dark and get light text.
-  return lum > 0.55f ? IM_COL32(26, 22, 8, 255) : IM_COL32(236, 240, 236, 255);
+  // Gold Insert (~0.63, and any similarly bright badge) gets dark text; the
+  // others are mid-to-dark and get light text. The cutoff sits well clear of
+  // the defaults -- blue Visual/Selection (~0.551) and orange Search (~0.550)
+  // must not hinge on float rounding.
+  return lum > 0.6f ? IM_COL32(26, 22, 8, 255) : IM_COL32(236, 240, 236, 255);
 }
 
 void apply_chrome_style(ImGuiStyle& style) {
