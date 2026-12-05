@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 
+#include "dialog.hpp"
 #include "open_url.hpp"
 #include "zedit/core/version.hpp"
 
@@ -161,6 +162,10 @@ void UpdateUi::render_modals(const zedit::core::Editor& ed) {
     open_popup_ = false;
   }
   if (phase_ == Phase::None && !ImGui::IsPopupOpen(kPopupName)) return;
+  const float wrap_guess = ImGui::GetFontSize() * 34.0f;
+  const float offer_bw = dialog_button_shared_width(
+      {"Install", "Release Page", "Skip This Version", "Later"});
+  prepare_dialog_min_width(kPopupName, std::max(wrap_guess, dialog_button_row_width(4, offer_bw)));
   if (!ImGui::BeginPopupModal(kPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
   if (phase_ == Phase::None) {  // finished off-screen (e.g. a cancelled download)
     ImGui::CloseCurrentPopup();
@@ -200,22 +205,28 @@ void UpdateUi::render_modals(const zedit::core::Editor& ed) {
 #endif
       }
       ImGui::Separator();
+      const float bw = dialog_button_shared_width(
+          {"Install", "Release Page", "Skip This Version", "Later"});
+      int n = 2;  // Skip + Later
+      if (signed_release) ++n;
+      if (zedit::core::is_trusted_release_page_url(r.html_url)) ++n;
+      ensure_dialog_min_width(std::max(wrap, dialog_button_row_width(n, bw)));
       if (signed_release) {
-        if (ImGui::Button("Install")) begin_install();
+        if (dialog_button("Install", bw)) begin_install();
         ImGui::SameLine();
       }
       if (zedit::core::is_trusted_release_page_url(r.html_url)) {
-        if (ImGui::Button("Release Page")) open_url(r.html_url);
+        if (dialog_button("Release Page", bw)) open_url(r.html_url);
         ImGui::SameLine();
       }
-      if (ImGui::Button("Skip This Version")) {
+      if (dialog_button("Skip This Version", bw)) {
         state_.skipped_version = r.tag;
         save_state();
         phase_ = Phase::None;
         ImGui::CloseCurrentPopup();
       }
       ImGui::SameLine();
-      if (ImGui::Button("Later") || (phase_ == Phase::Offer && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+      if (dialog_button("Later", bw) || (phase_ == Phase::Offer && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
         phase_ = Phase::None;
         ImGui::CloseCurrentPopup();
       }
@@ -250,7 +261,9 @@ void UpdateUi::render_modals(const zedit::core::Editor& ed) {
       const bool can_cancel = stage == zedit::core::UpdateStage::Downloading ||
                               stage == zedit::core::UpdateStage::Verifying;
       ImGui::BeginDisabled(!can_cancel);
-      if (ImGui::Button("Cancel")) service_.cancel();
+      const float cancel_bw = dialog_button_width("Cancel");
+      ensure_dialog_min_width(std::max(wrap, cancel_bw));
+      if (dialog_button("Cancel", cancel_bw)) service_.cancel();
       ImGui::EndDisabled();
       // The result arrives through poll(), which moves the phase on.
       if (phase_ != Phase::Progress) ImGui::CloseCurrentPopup();
@@ -264,11 +277,14 @@ void UpdateUi::render_modals(const zedit::core::Editor& ed) {
                                 ImVec2(wrap, ImGui::GetTextLineHeightWithSpacing() * 8),
                                 ImGuiInputTextFlags_ReadOnly);
       ImGui::Separator();
+      const float msg_bw = dialog_button_shared_width({"Release Page", "Close"});
+      const int msg_n = message_release_url_.empty() ? 1 : 2;
+      ensure_dialog_min_width(std::max(wrap, dialog_button_row_width(msg_n, msg_bw)));
       if (!message_release_url_.empty()) {
-        if (ImGui::Button("Release Page")) open_url(message_release_url_);
+        if (dialog_button("Release Page", msg_bw)) open_url(message_release_url_);
         ImGui::SameLine();
       }
-      if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      if (dialog_button("Close", msg_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         phase_ = Phase::None;
         message_release_url_.clear();
         ImGui::CloseCurrentPopup();
@@ -290,15 +306,17 @@ void UpdateUi::render_modals(const zedit::core::Editor& ed) {
                                "reopens.");
       }
       ImGui::Separator();
+      const float done_bw = dialog_button_shared_width({"Restart Now", "Later"});
+      ensure_dialog_min_width(std::max(wrap, dialog_button_row_width(2, done_bw)));
       ImGui::BeginDisabled(dirty > 0);
-      if (ImGui::Button("Restart Now")) {
+      if (dialog_button("Restart Now", done_bw)) {
         restart_requested_ = true;
         phase_ = Phase::None;
         ImGui::CloseCurrentPopup();
       }
       ImGui::EndDisabled();
       ImGui::SameLine();
-      if (ImGui::Button("Later") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      if (dialog_button("Later", done_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         phase_ = Phase::None;
         ImGui::CloseCurrentPopup();
       }

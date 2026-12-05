@@ -64,6 +64,7 @@ add_executable(zedit
   src/recent_files.cpp
   src/update_ui.cpp
   src/open_url.cpp
+  src/dialog.cpp
 )
 
 target_include_directories(zedit PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)

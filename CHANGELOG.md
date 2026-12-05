@@ -2,6 +2,10 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.12.2 — 2026-12-05
+
+- Modal dialog buttons are now sized to their labels (text width plus frame padding), and each dialog is at least as wide as its widest row, so labels can no longer clip. The quit prompt's "Discard All & Quit" button had a hard-coded 150-pixel width and read as "Discard All & Qui" at the default font (and worse when the font was larger). The same fixed-width pattern is gone from the unsaved-close and recover-from-swap dialogs; other modals (find/replace, file dialogs, About, and the updater) now use the same helper so they stay readable at any font size.
+
 ## 1.12.1 — 2026-12-05
 
 - The status line's word count is now recomputed only when the buffer changes, instead of copying and scanning the whole file every frame. Large files no longer slow down rendering while you move the cursor or the window redraws.

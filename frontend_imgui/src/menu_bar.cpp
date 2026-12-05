@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "command_palette.hpp"
+#include "dialog.hpp"
 #include "file_dialog.hpp"
 #include "file_finder.hpp"
 #include "find_replace_dialog.hpp"
@@ -50,17 +51,28 @@ constexpr const char* kUnsavedCloseTitle = "Unsaved Changes";
 // when the buffer has a file name (an unnamed one needs Save As... first);
 // Discard drops the changes; Cancel (or Escape) keeps everything as it was.
 void render_unsaved_close_popup(Editor& ed) {
+  const bool named = !ed.filename().empty();
+  const char* close_hint = "It has no name yet -- Cancel, then use Save As... to keep it.";
+  const float close_bw = named ? dialog_button_shared_width({"Save", "Discard", "Cancel"})
+                               : dialog_button_shared_width({"Discard", "Cancel"});
+  const int close_n = named ? 3 : 2;
+  float close_text = ImGui::CalcTextSize("This file has unsaved changes.").x;
+  if (!named) {
+    close_text = std::max(close_text, ImGui::CalcTextSize(close_hint).x);
+  }
+  prepare_dialog_min_width(kUnsavedCloseTitle,
+                           std::max(dialog_button_row_width(close_n, close_bw), close_text));
   if (!ImGui::BeginPopupModal(kUnsavedCloseTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     return;
   }
-  const bool named = !ed.filename().empty();
   ImGui::Text("This file has unsaved changes.");
   if (!named) {
-    ImGui::TextDisabled("It has no name yet -- Cancel, then use Save As... to keep it.");
+    ImGui::TextDisabled("%s", close_hint);
   }
   ImGui::Spacing();
+  ensure_dialog_min_width(std::max(dialog_button_row_width(close_n, close_bw), close_text));
   if (named) {
-    if (ImGui::Button("Save", ImVec2(110, 0))) {
+    if (dialog_button("Save", close_bw)) {
       try {
         ed.save();
         ed.close_buffer();
@@ -72,18 +84,25 @@ void render_unsaved_close_popup(Editor& ed) {
     }
     ImGui::SameLine();
   }
-  if (ImGui::Button("Discard", ImVec2(110, 0))) {
+  if (dialog_button("Discard", close_bw)) {
     ed.discard_buffer();
     ImGui::CloseCurrentPopup();
   }
   ImGui::SameLine();
-  if (ImGui::Button("Cancel", ImVec2(110, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+  if (dialog_button("Cancel", close_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
     ImGui::CloseCurrentPopup();
   }
   ImGui::EndPopup();
 }
 
 void about_popup(ImTextureID icon_texture) {
+  const float about_bw = dialog_button_width("Close");
+  const std::string about_line =
+      std::string("zedit ") + zedit::core::version_string() + " -- a modal text editor";
+  const float about_text = std::max(
+      ImGui::CalcTextSize(about_line.c_str()).x,
+      ImGui::CalcTextSize("gedit-style chrome, neovim-style keyboard-driven editing").x);
+  prepare_dialog_min_width("About zedit", std::max(about_bw, about_text));
   if (!ImGui::BeginPopupModal("About zedit", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
     return;
   }
@@ -96,7 +115,7 @@ void about_popup(ImTextureID icon_texture) {
   ImGui::Text("gedit-style chrome, neovim-style keyboard-driven editing");
   ImGui::EndGroup();
   ImGui::Separator();
-  if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+  if (dialog_button("Close", about_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
     ImGui::CloseCurrentPopup();
   }
   ImGui::EndPopup();
