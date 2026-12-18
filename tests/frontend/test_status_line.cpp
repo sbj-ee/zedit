@@ -234,3 +234,75 @@ TEST_CASE("word count is per buffer when switching buffers in one editor", "[sta
   ed.prev_buffer();
   REQUIRE(info(ed).find("2 words") != std::string::npos);
 }
+
+#include "cli.hpp"
+#include "zedit/core/file_io.hpp"
+
+TEST_CASE("status line shows Diff (stale) after editing a compared buffer until refresh",
+          "[status-line][diff]") {
+  std::string path_b = "/tmp/zedit_test_status_diff_b.txt";
+  zedit::core::write_file(path_b, "hello\nworld");
+
+  Editor ed;
+  ed.buffer() = zedit::core::PieceTable(std::string("hello\nworld"));
+  ed.diff_with(path_b);
+  ed.set_current_window(0);
+
+  REQUIRE(status_line_model(ed).info.find("Diff (stale)") == std::string::npos);
+
+  type_char(ed, 'x');
+  REQUIRE(status_line_model(ed).info.find("Diff (stale)") != std::string::npos);
+
+  ed.diff_update();
+  REQUIRE(status_line_model(ed).info.find("Diff (stale)") == std::string::npos);
+}
+
+TEST_CASE("CLI argument parser handles -d / --diff and rejects incomplete invocations", "[cli]") {
+  using zedit::frontend::parse_cli_args;
+
+  {
+    const char* argv[] = {"ze"};
+    auto args = parse_cli_args(1, argv);
+    REQUIRE(args.error.empty());
+    REQUIRE_FALSE(args.diff_mode);
+    REQUIRE(args.file_a.empty());
+  }
+  {
+    const char* argv[] = {"ze", "foo.cpp"};
+    auto args = parse_cli_args(2, argv);
+    REQUIRE(args.error.empty());
+    REQUIRE_FALSE(args.diff_mode);
+    REQUIRE(args.file_a == "foo.cpp");
+  }
+  {
+    const char* argv[] = {"ze", "-d", "a.txt", "b.txt"};
+    auto args = parse_cli_args(4, argv);
+    REQUIRE(args.error.empty());
+    REQUIRE(args.diff_mode);
+    REQUIRE(args.file_a == "a.txt");
+    REQUIRE(args.file_b == "b.txt");
+  }
+  {
+    const char* argv[] = {"ze", "--diff", "a.txt", "b.txt"};
+    auto args = parse_cli_args(4, argv);
+    REQUIRE(args.error.empty());
+    REQUIRE(args.diff_mode);
+    REQUIRE(args.file_a == "a.txt");
+    REQUIRE(args.file_b == "b.txt");
+  }
+  {
+    const char* argv[] = {"ze", "-d"};
+    auto args = parse_cli_args(2, argv);
+    REQUIRE_FALSE(args.error.empty());
+  }
+  {
+    const char* argv[] = {"ze", "-d", "only_one.txt"};
+    auto args = parse_cli_args(3, argv);
+    REQUIRE_FALSE(args.error.empty());
+  }
+  {
+    const char* argv[] = {"ze", "-d", "a.txt", "b.txt", "c.txt"};
+    auto args = parse_cli_args(5, argv);
+    REQUIRE_FALSE(args.error.empty());
+  }
+}

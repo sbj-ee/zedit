@@ -41,6 +41,10 @@ ImU32 status_bar_color();
 // back to the built-in default (or the "text" default if the name is unknown).
 ImU32 theme_color(std::string_view name);
 
+// Same as theme_color(), with the alpha channel replaced by `alpha` (for
+// translucent diff row washes such as "diff_add" and "diff_delete").
+ImU32 theme_color_with_alpha(std::string_view name, uint8_t alpha);
+
 // Light or dark text chosen for contrast against `background`.
 ImU32 contrasting_text_color(ImU32 background);
 

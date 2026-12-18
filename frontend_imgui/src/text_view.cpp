@@ -53,9 +53,11 @@ float compute_gutter_width(size_t total_lines, float char_width) {
 // wrapping existed. With it, a long line can span several consecutive
 // rows, each covering [start_col, end_col) of that *same* buffer_line.
 struct VisualRow {
-  size_t buffer_line;
-  size_t start_col;
-  size_t end_col;
+  size_t buffer_line = 0;
+  size_t start_col = 0;
+  size_t end_col = 0;
+  bool is_filler = false;
+  DiffLineStatus diff_status = DiffLineStatus::Unchanged;
 };
 
 // Builds up to `max_rows` starting at `first_line` -- bounded rather than
@@ -68,10 +70,10 @@ std::vector<VisualRow> build_visual_rows(const PieceTable& buf, size_t first_lin
   for (size_t line = first_line; line < total_lines; ++line) {
     std::string text = buf.line_text(line);
     if (!word_wrap) {
-      rows.push_back(VisualRow{line, 0, text.size()});
+      rows.push_back(VisualRow{line, 0, text.size(), false, DiffLineStatus::Unchanged});
     } else {
       for (const WrapSegment& seg : wrap_line(text, max_chars)) {
-        rows.push_back(VisualRow{line, seg.start, seg.end});
+        rows.push_back(VisualRow{line, seg.start, seg.end, false, DiffLineStatus::Unchanged});
         if (rows.size() >= max_rows) {
           return rows;
         }
@@ -84,6 +86,29 @@ std::vector<VisualRow> build_visual_rows(const PieceTable& buf, size_t first_lin
   return rows;
 }
 
+// Builds up to `max_rows` aligned diff visual rows starting at `first_row`.
+// Word wrap is deliberately ignored while comparing so matching lines stay
+// horizontally aligned across the two panes.
+std::vector<VisualRow> build_aligned_visual_rows(const PieceTable& buf,
+                                                 const zedit::core::AlignedDiff& aligned,
+                                                 bool is_left, size_t first_row, size_t max_rows) {
+  std::vector<VisualRow> rows;
+  size_t total_lines = buf.line_count();
+  size_t total_rows = aligned.rows.size();
+  for (size_t r = first_row; r < total_rows && rows.size() < max_rows; ++r) {
+    const zedit::core::AlignedDiffRow& adr = aligned.rows[r];
+    std::optional<size_t> line = is_left ? adr.left_line : adr.right_line;
+    DiffLineStatus status = is_left ? adr.left_status : adr.right_status;
+    if (line.has_value() && *line < total_lines) {
+      std::string text = buf.line_text(*line);
+      rows.push_back(VisualRow{*line, 0, text.size(), false, status});
+    } else {
+      rows.push_back(VisualRow{0, 0, 0, true, DiffLineStatus::Unchanged});
+    }
+  }
+  return rows;
+}
+
 // Right-aligned line numbers, dimmed except for the cursor's own line.
 // Only drawn on a buffer line's *first* visual row, so a wrapped line's
 // continuation rows don't repeat the same number.
@@ -91,7 +116,7 @@ void draw_line_numbers(ImDrawList* draw_list, ImVec2 origin, const std::vector<V
                         float gutter_width, float line_height, size_t cursor_line) {
   ImU32 dim_color = IM_COL32(120, 120, 120, 200);
   for (size_t i = 0; i < rows.size(); ++i) {
-    if (rows[i].start_col != 0) {
+    if (rows[i].is_filler || rows[i].start_col != 0) {
       continue;
     }
     std::string label = std::to_string(rows[i].buffer_line + 1);
@@ -120,6 +145,9 @@ void draw_git_gutter_markers(ImDrawList* draw_list, ImVec2 origin,
   constexpr float kBarInsetX = 2.0f;
   ImU32 color = IM_COL32(90, 180, 90, 200);
   for (size_t i = 0; i < rows.size(); ++i) {
+    if (rows[i].is_filler) {
+      continue;
+    }
     size_t line = rows[i].buffer_line;
     if (line >= git_status.size() || git_status[line] != DiffLineStatus::Added) {
       continue;
@@ -186,6 +214,9 @@ size_t col_for_x(std::string_view row_text, float rel_x) {
 // column 0 of this string as row.start_col), or an empty string if
 // `row.buffer_line` is out of range.
 std::string row_text_for(const PieceTable& buf, const VisualRow& row) {
+  if (row.is_filler) {
+    return {};
+  }
   std::string line = buf.line_text(row.buffer_line);
   if (row.start_col >= line.size()) {
     return {};
@@ -203,7 +234,7 @@ void draw_diagnostics(ImDrawList* draw_list, const Editor& ed, const PieceTable&
     ImU32 color = color_for_severity(diag.severity);
     for (size_t i = 0; i < rows.size(); ++i) {
       const VisualRow& row = rows[i];
-      if (row.buffer_line < diag.start_line || row.buffer_line > diag.end_line) {
+      if (row.is_filler || row.buffer_line < diag.start_line || row.buffer_line > diag.end_line) {
         continue;
       }
       size_t diag_start = (row.buffer_line == diag.start_line) ? diag.start_col : 0;
@@ -231,21 +262,23 @@ void draw_diagnostics(ImDrawList* draw_list, const Editor& ed, const PieceTable&
 void draw_diff_backgrounds(ImDrawList* draw_list, const Editor& ed, ImVec2 origin,
                             const std::vector<VisualRow>& rows, float pane_width,
                             float line_height) {
-  if (!ed.is_diffing()) {
+  if (!ed.is_diff_window(ed.current_window_index()) || ed.aligned_diff() == nullptr) {
     return;
   }
-  std::vector<DiffLineStatus> statuses = ed.diff_status_for_window(ed.current_window_index());
+  const ImU32 add_color = theme_color_with_alpha("diff_add", 90);
+  const ImU32 del_color = theme_color_with_alpha("diff_delete", 90);
+  const ImU32 filler_color = theme_color("diff_filler");
   for (size_t i = 0; i < rows.size(); ++i) {
-    size_t line = rows[i].buffer_line;
-    if (line >= statuses.size()) {
+    ImU32 color = 0;
+    if (rows[i].is_filler) {
+      color = filler_color;
+    } else if (rows[i].diff_status == DiffLineStatus::Added) {
+      color = add_color;
+    } else if (rows[i].diff_status == DiffLineStatus::Removed) {
+      color = del_color;
+    } else {
       continue;
     }
-    DiffLineStatus status = statuses[line];
-    if (status == DiffLineStatus::Unchanged) {
-      continue;
-    }
-    ImU32 color = (status == DiffLineStatus::Added) ? IM_COL32(60, 130, 70, 90)
-                                                      : IM_COL32(150, 60, 60, 90);
     float y = origin.y + static_cast<float>(i) * line_height;
     draw_list->AddRectFilled(ImVec2(origin.x, y), ImVec2(origin.x + pane_width, y + line_height),
                               color);
@@ -274,7 +307,7 @@ void draw_selection(ImDrawList* draw_list, const Editor& ed, const PieceTable& b
 
   for (size_t i = 0; i < rows.size(); ++i) {
     const VisualRow& row = rows[i];
-    if (row.buffer_line < lo.line || row.buffer_line > hi.line) {
+    if (row.is_filler || row.buffer_line < lo.line || row.buffer_line > hi.line) {
       continue;
     }
     size_t sel_start = (mode == Mode::VisualLine) ? 0 : (row.buffer_line == lo.line) ? lo.col : 0;
@@ -311,7 +344,8 @@ void draw_bracket_highlight(ImDrawList* draw_list, const PieceTable& buf, ImVec2
                              const std::vector<VisualRow>& rows, float line_height, Cursor pos) {
   for (size_t i = 0; i < rows.size(); ++i) {
     const VisualRow& row = rows[i];
-    if (row.buffer_line != pos.line || pos.col < row.start_col || pos.col >= row.end_col) {
+    if (row.is_filler || row.buffer_line != pos.line || pos.col < row.start_col ||
+        pos.col >= row.end_col) {
       continue;
     }
     std::string text = row_text_for(buf, row);
@@ -357,6 +391,29 @@ bool handle_mouse_click(Editor& ed, const PieceTable& buf, ImVec2 origin,
   }
 
   size_t row_index = std::min(static_cast<size_t>(rel_y / line_height), rows.size() - 1);
+  if (rows[row_index].is_filler) {
+    // Filler rows are display-only: focus the pane, snapping to the nearest
+    // real visible line (preferring below, then above) if one exists.
+    std::optional<size_t> real_idx;
+    for (size_t r = row_index + 1; r < rows.size(); ++r) {
+      if (!rows[r].is_filler) {
+        real_idx = r;
+        break;
+      }
+    }
+    if (!real_idx) {
+      for (size_t r = row_index; r-- > 0;) {
+        if (!rows[r].is_filler) {
+          real_idx = r;
+          break;
+        }
+      }
+    }
+    if (!real_idx) {
+      return true;
+    }
+    row_index = *real_idx;
+  }
   const VisualRow& row = rows[row_index];
 
   const std::string row_text = row_text_for(buf, row);
@@ -479,22 +536,6 @@ void draw_whitespace_dots(ImDrawList* draw_list, std::string_view text, ImVec2 r
 
 }  // namespace
 
-void TextView::scroll_to_keep_cursor_visible(const Editor& ed, size_t visible_rows) {
-  // Buffer-line-based, not visual-row-based: with word wrap on, this
-  // guarantees the cursor's *line* starts within view, but if enough
-  // wrapped rows precede it, its actual wrapped row could still land just
-  // past the bottom. Accepted imprecision -- exact wrapped-row-aware
-  // scrolling would need to walk wrap_line() over every intervening line
-  // on every render, and this editor's target files don't have lines
-  // long/frequent enough for the gap to matter in practice.
-  size_t cursor_line = ed.cursor().line;
-  if (cursor_line < first_visible_line_) {
-    first_visible_line_ = cursor_line;
-  } else if (visible_rows > 0 && cursor_line >= first_visible_line_ + visible_rows) {
-    first_visible_line_ = cursor_line - visible_rows + 1;
-  }
-}
-
 bool TextView::render(Editor& ed, ImFont* font, float height, float width, bool word_wrap,
                        bool show_whitespace) {
   ImGui::PushFont(font);
@@ -505,9 +546,10 @@ bool TextView::render(Editor& ed, ImFont* font, float height, float width, bool 
   size_t visible_rows = line_height > 0.0f ? static_cast<size_t>(height / line_height) : 1;
   visible_rows = std::max<size_t>(visible_rows, 1);
 
+  const size_t win_idx = ed.current_window_index();
   size_t cursor_line_now = ed.cursor().line;
   if (cursor_line_now != last_cursor_line_) {
-    scroll_to_keep_cursor_visible(ed, visible_rows);
+    ed.ensure_cursor_visible(win_idx, visible_rows);
     last_cursor_line_ = cursor_line_now;
   }
 
@@ -517,21 +559,23 @@ bool TextView::render(Editor& ed, ImFont* font, float height, float width, bool 
 
   const PieceTable& buf = ed.buffer();
   size_t total_lines = buf.line_count();
+  size_t max_first = ed.window_max_top_row(win_idx);
 
   if (ImGui::IsWindowHovered()) {
     float wheel = ImGui::GetIO().MouseWheel;
     if (wheel != 0.0f) {
       constexpr size_t kLinesPerScrollTick = 3;
-      size_t max_first = total_lines > 0 ? total_lines - 1 : 0;
+      std::ptrdiff_t delta = 0;
       if (wheel < 0.0f) {
-        size_t down = static_cast<size_t>(-wheel * static_cast<float>(kLinesPerScrollTick) + 0.5f);
-        first_visible_line_ = std::min(first_visible_line_ + down, max_first);
+        delta = static_cast<std::ptrdiff_t>(-wheel * static_cast<float>(kLinesPerScrollTick) + 0.5f);
       } else {
-        size_t up = static_cast<size_t>(wheel * static_cast<float>(kLinesPerScrollTick) + 0.5f);
-        first_visible_line_ = (up > first_visible_line_) ? 0 : first_visible_line_ - up;
+        delta = -static_cast<std::ptrdiff_t>(wheel * static_cast<float>(kLinesPerScrollTick) + 0.5f);
       }
+      ed.scroll_window_by(win_idx, delta, max_first);
     }
   }
+
+  size_t top_row = std::min(ed.window_top_row(win_idx), max_first);
 
   ImDrawList* draw_list = ImGui::GetWindowDrawList();
   ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -543,23 +587,40 @@ bool TextView::render(Editor& ed, ImFont* font, float height, float width, bool 
       char_width > 0.0f ? static_cast<size_t>(pane_width / char_width) : 0;
   max_chars = std::max<size_t>(max_chars, 1);
 
+  const zedit::core::AlignedDiff* aligned =
+      ed.is_diff_window(win_idx) ? ed.aligned_diff() : nullptr;
   std::vector<VisualRow> rows =
-      build_visual_rows(buf, first_visible_line_, visible_rows, max_chars, word_wrap);
+      aligned ? build_aligned_visual_rows(buf, *aligned, ed.diff_window_is_left(win_idx), top_row,
+                                          visible_rows)
+              : build_visual_rows(buf, top_row, visible_rows, max_chars, word_wrap);
 
   bool clicked = handle_mouse_click(ed, buf, text_origin, rows, char_width, line_height);
 
   draw_diff_backgrounds(draw_list, ed, text_origin, rows, pane_width, line_height);
   draw_selection(draw_list, ed, buf, text_origin, rows, char_width, line_height);
 
-  size_t viewport_start_byte = buf.line_start_offset(first_visible_line_);
-  size_t viewport_end_line = rows.empty() ? first_visible_line_ : rows.back().buffer_line + 1;
-  size_t viewport_end_byte =
-      (viewport_end_line < total_lines) ? buf.line_start_offset(viewport_end_line) : buf.size();
-  std::vector<HighlightSpan> visible_spans =
-      ed.highlighter().highlight(viewport_start_byte, viewport_end_byte);
+  std::optional<size_t> first_real_line;
+  std::optional<size_t> last_real_line;
+  for (const VisualRow& r : rows) {
+    if (!r.is_filler) {
+      if (!first_real_line) first_real_line = r.buffer_line;
+      last_real_line = r.buffer_line;
+    }
+  }
+  std::vector<HighlightSpan> visible_spans;
+  if (first_real_line && last_real_line) {
+    size_t viewport_start_byte = buf.line_start_offset(*first_real_line);
+    size_t viewport_end_line = *last_real_line + 1;
+    size_t viewport_end_byte =
+        (viewport_end_line < total_lines) ? buf.line_start_offset(viewport_end_line) : buf.size();
+    visible_spans = ed.highlighter().highlight(viewport_start_byte, viewport_end_byte);
+  }
 
   for (size_t i = 0; i < rows.size(); ++i) {
     const VisualRow& row = rows[i];
+    if (row.is_filler) {
+      continue;
+    }
     float y = text_origin.y + static_cast<float>(i) * line_height;
     std::string line_text = buf.line_text(row.buffer_line);
     std::string_view row_text(line_text.data() + row.start_col, row.end_col - row.start_col);
@@ -595,7 +656,7 @@ bool TextView::render(Editor& ed, ImFont* font, float height, float width, bool 
   float cursor_glyph_width = char_width;
   for (size_t i = 0; i < rows.size(); ++i) {
     const VisualRow& row = rows[i];
-    if (row.buffer_line == cursor.line && cursor.col >= row.start_col &&
+    if (!row.is_filler && row.buffer_line == cursor.line && cursor.col >= row.start_col &&
         cursor.col <= row.end_col) {
       std::string text = row_text_for(buf, row);
       size_t col = cursor.col - row.start_col;

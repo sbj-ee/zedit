@@ -2,6 +2,17 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.13.0 — 2026-12-18
+
+- Two-file side-by-side diff view with alignment fillers and synchronized scrolling:
+  - Display-only alignment filler rows keep matching lines horizontally aligned across the two compared panes (word wrap is ignored while comparing).
+  - Synchronized scrolling is enabled by default in compare mode and keeps both panes moving in lockstep on mouse-wheel, cursor auto-scroll, and hunk jumps; toggle it any time via `Tools > Synchronized Scrolling`, the command palette, or `:diffsync`. Only the two compared panes are bound (additional splits scroll independently), and closing either compared pane cleanly exits compare mode.
+  - Hunk navigation: `]c` / `[c` (with optional count) in Vi Mode, `Alt+Down` / `Alt+Up` (`Option+Down` / `Option+Up` on macOS) in gedit style, and `Tools > Next Change` / `Previous Change`. Stops at the first/last hunk with a `no more changes` status message.
+  - Cached diff lifecycle: the diff is computed on open, on save, and on manual refresh (`:diffupdate` or `Tools > Refresh Diff`) rather than every frame; editing a compared buffer shows `Diff (stale)` on the status line until the next save or refresh.
+  - New Ex commands and CLI flag: `:diffsplit <path>`, `:diffoff`, `:diffupdate`, `:diffthis`, `:diffsync`, and `ze -d <file1> <file2>` / `ze --diff <file1> <file2>`.
+  - Themeable diff highlight keys for `zedit.set_color()`: `diff_add` (`#3c8246`), `diff_delete` (`#963c3c`), and `diff_filler` (`#15201a`).
+  - Edge-case hardening: ignores a single trailing `\r` (CRLF vs. LF), refuses binary files (NUL byte in first 8 KB) with an error, and enforces a time budget for huge/disjoint diffs (keeping both panes open with highlighting skipped).
+
 ## 1.12.2 — 2026-12-05
 
 - Modal dialog buttons are now sized to their labels (text width plus frame padding), and each dialog is at least as wide as its widest row, so labels can no longer clip. The quit prompt's "Discard All & Quit" button had a hard-coded 150-pixel width and read as "Discard All & Qui" at the default font (and worse when the font was larger). The same fixed-width pattern is gone from the unsaved-close and recover-from-swap dialogs; other modals (find/replace, file dialogs, About, and the updater) now use the same helper so they stay readable at any font size.

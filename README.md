@@ -16,7 +16,11 @@ over neovim's modal, keyboard-driven editing power.
   line jumps), operators (`d`/`y`/`c`) composable with counts and motions,
   registers (named and unnamed), undo/redo, dot-repeat, auto-indent
 - Multiple buffers and windows (`:e`, `:bn`/`:bp`, `:sp`/`:vsp`, Ctrl-W),
-  side-by-side file compare (`:diff`)
+  and side-by-side two-file diff (`ze -d a b`, `Tools > Compare With...`,
+  `:diff`/`:diffsplit`/`:diffthis`/`:diffupdate`/`:diffoff`) with alignment
+  fillers, synchronized scrolling (`:diffsync`), and hunk navigation
+  (`]c`/`[c` in Vi Mode; `Alt+Down`/`Alt+Up`, or `Option+Down`/`Option+Up`
+  on macOS, with Vi Mode off)
 - Syntax highlighting via tree-sitter (C++, Python, Markdown), a line-numbers
   gutter, matching-bracket highlight, and optional word wrap and whitespace
   visualization (View menu)
@@ -153,7 +157,7 @@ CI does) and `wl-paste`.
 ## Version bumps
 
 **One place only:** the `VERSION` argument of `project()` in the top-level
-`CMakeLists.txt` (currently `1.12.2`). Configure regenerates
+`CMakeLists.txt` (currently `1.13.0`). Configure regenerates
 `version.hpp` for the About dialog / update checker; CPack and the macOS
 bundle already read `PROJECT_VERSION`. Do not hand-edit a version header.
 
@@ -230,6 +234,9 @@ zedit.set_color("mode_visual_line", "#5b6fbf")  -- VISUAL LINE mode badge
 zedit.set_color("mode_command", "#8a6cbf")  -- COMMAND mode badge
 zedit.set_color("mode_search", "#c4843a")   -- SEARCH mode badge
 zedit.set_color("mode_selection", "#668fe6") -- SELECTION badge (gedit style only)
+zedit.set_color("diff_add", "#3c8246")       -- added line wash in two-file diff
+zedit.set_color("diff_delete", "#963c3c")    -- removed line wash in two-file diff
+zedit.set_color("diff_filler", "#15201a")    -- empty alignment filler row in two-file diff
 ```
 
 In vi keybindings (the default; View > Vi Mode), the status line starts with a

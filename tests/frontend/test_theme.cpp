@@ -99,3 +99,22 @@ TEST_CASE("config set_color feeds the chrome keys end to end", "[theme][config]"
   apply_color_overrides(result.colors);
   REQUIRE(border_color() == IM_COL32(0xff, 0x80, 0x00, 255));
 }
+
+TEST_CASE("diff theme keys have expected defaults and support overrides and alpha washes",
+          "[theme][diff]") {
+  ClearOverrides guard;
+  using namespace zedit::frontend;
+
+  REQUIRE(theme_color("diff_add") == IM_COL32(0x3c, 0x82, 0x46, 255));
+  REQUIRE(theme_color("diff_delete") == IM_COL32(0x96, 0x3c, 0x3c, 255));
+  REQUIRE(theme_color("diff_filler") == IM_COL32(0x15, 0x20, 0x1a, 255));
+  REQUIRE(theme_color_with_alpha("diff_add", 90) == IM_COL32(0x3c, 0x82, 0x46, 90));
+
+  apply_color_overrides({{"diff_add", RgbColor{0x10, 0x20, 0x30}},
+                         {"diff_delete", RgbColor{0x40, 0x50, 0x60}},
+                         {"diff_filler", RgbColor{0x70, 0x80, 0x90}}});
+  REQUIRE(theme_color("diff_add") == IM_COL32(0x10, 0x20, 0x30, 255));
+  REQUIRE(theme_color("diff_delete") == IM_COL32(0x40, 0x50, 0x60, 255));
+  REQUIRE(theme_color("diff_filler") == IM_COL32(0x70, 0x80, 0x90, 255));
+  REQUIRE(theme_color_with_alpha("diff_delete", 90) == IM_COL32(0x40, 0x50, 0x60, 90));
+}

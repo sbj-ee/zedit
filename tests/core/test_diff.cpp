@@ -133,3 +133,121 @@ TEST_CASE("diff of a large file with a few edits is fast and exact", "[diff]") {
   REQUIRE(r.right[25000] == DiffLineStatus::Added);
   REQUIRE(r.left[10] == DiffLineStatus::Removed);
 }
+
+TEST_CASE("compute_aligned_diff inserts filler rows for insertions and deletions", "[diff]") {
+  using zedit::core::compute_aligned_diff;
+
+  SECTION("insertion adds fillers on the left") {
+    auto a = compute_aligned_diff({"a", "d"}, {"a", "b", "c", "d"});
+    REQUIRE_FALSE(a.timed_out);
+    REQUIRE(a.rows.size() == 4);
+    REQUIRE(a.rows[0].left_line == 0);
+    REQUIRE(a.rows[0].right_line == 0);
+    REQUIRE_FALSE(a.rows[1].left_line.has_value());
+    REQUIRE(a.rows[1].right_line == 1);
+    REQUIRE(a.rows[1].right_status == DiffLineStatus::Added);
+    REQUIRE_FALSE(a.rows[2].left_line.has_value());
+    REQUIRE(a.rows[2].right_line == 2);
+    REQUIRE(a.rows[3].left_line == 1);
+    REQUIRE(a.rows[3].right_line == 3);
+    REQUIRE(a.left_line_to_row == std::vector<size_t>{0, 3});
+    REQUIRE(a.right_line_to_row == std::vector<size_t>{0, 1, 2, 3});
+    REQUIRE(a.hunks.size() == 1);
+    REQUIRE(a.hunks[0].start_row == 1);
+    REQUIRE(a.hunks[0].end_row == 3);
+  }
+
+  SECTION("deletion adds fillers on the right") {
+    auto a = compute_aligned_diff({"a", "b", "c", "d"}, {"a", "d"});
+    REQUIRE(a.rows.size() == 4);
+    REQUIRE(a.rows[1].left_line == 1);
+    REQUIRE(a.rows[1].left_status == DiffLineStatus::Removed);
+    REQUIRE_FALSE(a.rows[1].right_line.has_value());
+    REQUIRE(a.rows[2].left_line == 2);
+    REQUIRE_FALSE(a.rows[2].right_line.has_value());
+    REQUIRE(a.rows[3].left_line == 3);
+    REQUIRE(a.rows[3].right_line == 1);
+    REQUIRE(a.hunks.size() == 1);
+    REQUIRE(a.hunks[0].start_row == 1);
+    REQUIRE(a.hunks[0].end_row == 3);
+  }
+
+  SECTION("substitution pairs removed and added on the same visual row with excess fillers") {
+    auto a = compute_aligned_diff({"same", "old1", "tail"}, {"same", "new1", "new2", "tail"});
+    REQUIRE(a.rows.size() == 4);
+    REQUIRE(a.rows[1].left_line == 1);
+    REQUIRE(a.rows[1].right_line == 1);
+    REQUIRE(a.rows[1].left_status == DiffLineStatus::Removed);
+    REQUIRE(a.rows[1].right_status == DiffLineStatus::Added);
+    REQUIRE_FALSE(a.rows[2].left_line.has_value());
+    REQUIRE(a.rows[2].right_line == 2);
+    REQUIRE(a.rows[2].right_status == DiffLineStatus::Added);
+    REQUIRE(a.rows[3].left_line == 2);
+    REQUIRE(a.rows[3].right_line == 3);
+    REQUIRE(a.hunks.size() == 1);
+    REQUIRE(a.hunks[0].start_row == 1);
+    REQUIRE(a.hunks[0].end_row == 3);
+  }
+
+  SECTION("identical and empty inputs") {
+    auto same = compute_aligned_diff({"x", "y"}, {"x", "y"});
+    REQUIRE(same.rows.size() == 2);
+    REQUIRE(same.hunks.empty());
+
+    auto empty = compute_aligned_diff({}, {});
+    REQUIRE(empty.rows.empty());
+    REQUIRE(empty.hunks.empty());
+  }
+}
+
+TEST_CASE("compute_aligned_diff ignores a single trailing CR and handles UTF-8", "[diff]") {
+  using zedit::core::compute_aligned_diff;
+
+  auto crlf = compute_aligned_diff({"hello\r", "caf\xc3\xa9\r", "old"},
+                                   {"hello", "caf\xc3\xa9", "new\r"});
+  REQUIRE_FALSE(crlf.timed_out);
+  REQUIRE(crlf.rows.size() == 3);
+  REQUIRE(crlf.rows[0].left_status == DiffLineStatus::Unchanged);
+  REQUIRE(crlf.rows[0].right_status == DiffLineStatus::Unchanged);
+  REQUIRE(crlf.rows[1].left_status == DiffLineStatus::Unchanged);
+  REQUIRE(crlf.rows[1].right_status == DiffLineStatus::Unchanged);
+  REQUIRE(crlf.rows[2].left_status == DiffLineStatus::Removed);
+  REQUIRE(crlf.rows[2].right_status == DiffLineStatus::Added);
+  REQUIRE(crlf.hunks.size() == 1);
+
+  auto utf8_changed = compute_aligned_diff({"caf\xc3\xa9"}, {"caf\xc3\xa8"});
+  REQUIRE(utf8_changed.hunks.size() == 1);
+  REQUIRE(utf8_changed.rows[0].left_status == DiffLineStatus::Removed);
+  REQUIRE(utf8_changed.rows[0].right_status == DiffLineStatus::Added);
+}
+
+TEST_CASE("is_binary_content detects NUL bytes within the first 8 KB", "[diff]") {
+  using zedit::core::is_binary_content;
+
+  REQUIRE_FALSE(is_binary_content("plain text\nwith utf-8 caf\xc3\xa9\n"));
+  std::string with_nul = "abc";
+  with_nul.push_back('\0');
+  with_nul += "def";
+  REQUIRE(is_binary_content(with_nul));
+
+  std::string late_nul(9000, 'a');
+  late_nul[8500] = '\0';
+  REQUIRE_FALSE(is_binary_content(late_nul));
+}
+
+TEST_CASE("compute_aligned_diff stops cleanly when step budget is exceeded", "[diff]") {
+  using zedit::core::compute_aligned_diff;
+  using zedit::core::DiffOptions;
+
+  std::vector<std::string> a, b;
+  for (int i = 0; i < 200; ++i) {
+    a.push_back("left_" + std::to_string(i));
+    b.push_back("right_" + std::to_string(i));
+  }
+  DiffOptions opts;
+  opts.max_steps = 5;
+  auto res = compute_aligned_diff(a, b, opts);
+  REQUIRE(res.timed_out);
+  REQUIRE(res.rows.empty());
+  REQUIRE(res.hunks.empty());
+}

@@ -26,7 +26,6 @@ class TextView {
   ImVec2 cursor_screen_pos() const { return cursor_screen_pos_; }
 
  private:
-  size_t first_visible_line_ = 0;
   ImVec2 cursor_screen_pos_{0.0f, 0.0f};
   // SIZE_MAX sentinel means "never rendered yet" -- forces the initial
   // scroll-to-cursor on the first frame. Tracked so auto-scroll only
@@ -34,9 +33,6 @@ class TextView {
   // otherwise a mouse-wheel scroll away from the cursor would get undone
   // on the very next frame.
   size_t last_cursor_line_ = static_cast<size_t>(-1);
-
-  void scroll_to_keep_cursor_visible(const zedit::core::Editor& ed,
-                                      size_t visible_lines);
 };
 
 }  // namespace zedit::frontend
