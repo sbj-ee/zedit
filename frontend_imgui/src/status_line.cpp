@@ -64,6 +64,7 @@ std::string position_info(const Editor& ed) {
   out += "  ";
   out += std::to_string(words);
   out += words == 1 ? " word  " : " words  ";
+  if (ed.is_diff_stale()) out += "Diff (stale)  ";
   out += ed.filename().empty() ? "[No Name]" : ed.filename();
   if (ed.dirty()) out += " [+]";
   return out;

@@ -316,15 +316,55 @@ class Editor {
   void next_window();       // Ctrl-W -- cycles focus
   void close_window();      // :close
 
-  // Compare-files (:diff <path>). Vertically splits and opens `path`
-  // alongside the current buffer, then marks the pair for side-by-side
-  // diff coloring. The diff is recomputed on demand (see
-  // diff_status_for_window), not cached -- an O(N*M) LCS per call, which
-  // is fine for the modest file sizes this is meant for, at the cost of
-  // being wasteful to call every frame for huge files.
-  void diff_with(const std::string& path);
-  bool is_diffing() const { return diff_pair_.has_value(); }
-  // The diff status for each line of the buffer shown in window
+  // Per-window vertical scroll position (top visible buffer line normally,
+  // or top visible aligned visual row when the window is in compare mode).
+  // Owned in core so synchronized scrolling can be driven and tested
+  // without a GUI.
+  size_t window_top_row(size_t window_index) const;
+  void set_window_top_row(size_t window_index, size_t row);
+  // Scrolls `window_index` by `delta` rows, clamped to [0, max_row]. When
+  // synchronized scrolling is enabled and `window_index` is one of the two
+  // compare panes, applies the same delta to the partner pane (clamped) in
+  // one step so there is never a scroll feedback loop.
+  void scroll_window_by(size_t window_index, std::ptrdiff_t delta, size_t max_row);
+  // Adjusts `window_index`'s top_row so its cursor is within
+  // [top_row, top_row + visible_rows), syncing the partner compare pane
+  // when synchronized scrolling is active.
+  void ensure_cursor_visible(size_t window_index, size_t visible_rows);
+  // Maximum valid top_row for `window_index` (aligned rows - 1 in active
+  // compare mode, or buffer line count - 1 otherwise).
+  size_t window_max_top_row(size_t window_index) const;
+
+  // Compare-files (:diff/:diffsplit <path>, :diffthis, :diffoff, :diffupdate).
+  // Vertically splits and opens `path` alongside the current buffer,
+  // computes a cached Myers aligned diff (with display-only filler rows
+  // and hunk list), and enables synchronized scrolling between the two
+  // compare panes. Recomputes on open, save, or explicit diff_update() --
+  // not on every keystroke or frame.
+  void diff_with(const std::string& path, const DiffOptions& options = {});
+  void diff_this(const DiffOptions& options = {});
+  void diff_off();
+  void diff_update(const DiffOptions& options = {});
+  bool is_diffing() const { return diff_session_.has_value(); }
+  bool is_diff_window(size_t window_index) const;
+  bool diff_window_is_left(size_t window_index) const;
+  bool is_diff_stale() const;
+  bool is_diff_timed_out() const;
+  // Non-null while diffing and not timed out.
+  const AlignedDiff* aligned_diff() const;
+  // Synchronized scrolling between the two compare panes (on by default
+  // when entering compare mode; toggleable via Tools > Synchronized
+  // Scrolling, command palette, or :diffsync).
+  bool diff_sync_scroll() const;
+  void set_diff_sync_scroll(bool enabled);
+  void toggle_diff_sync_scroll();
+  // Hunk navigation (]c / [c in vi mode, Alt+Down / Alt+Up in gedit mode,
+  // Tools > Next/Previous Change). Returns true if the cursor moved to a
+  // hunk, false if there are no more changes in that direction (leaving
+  // the cursor put and setting last_error to "no more changes").
+  bool next_diff_hunk(int count = 1);
+  bool prev_diff_hunk(int count = 1);
+  // The cached diff status for each line of the buffer shown in window
   // `window_index`, or empty if that window isn't part of the active diff.
   std::vector<DiffLineStatus> diff_status_for_window(size_t window_index) const;
 
@@ -431,18 +471,25 @@ class Editor {
   struct Window {
     size_t buffer_index = 0;
     Cursor cursor;
+    size_t top_row = 0;
   };
 
-  struct DiffPair {
-    size_t buffer_a;
-    size_t buffer_b;
+  struct DiffSession {
+    size_t window_a = 0;
+    size_t window_b = 1;
+    size_t buffer_a = 0;
+    size_t buffer_b = 1;
+    uint64_t rev_a = 0;
+    uint64_t rev_b = 0;
+    AlignedDiff aligned;
+    bool sync_scroll = true;
   };
 
   std::vector<Buffer> buffers_ = std::vector<Buffer>(1);
   std::vector<Window> windows_ = std::vector<Window>(1);
   size_t current_window_ = 0;
   SplitLayout split_layout_ = SplitLayout::Single;
-  std::optional<DiffPair> diff_pair_;
+  std::optional<DiffSession> diff_session_;
   ModeStateMachine mode_sm_;
   bool should_quit_ = false;
   bool quit_prompt_pending_ = false;
@@ -471,6 +518,8 @@ class Editor {
   const Buffer& cur_buffer() const { return buffers_[cur_window().buffer_index]; }
   void do_split(SplitLayout requested);
   void switch_window_to_buffer(size_t index);
+  void recompute_diff(const DiffOptions& options, bool reset_scroll);
+  size_t cursor_visual_row(size_t window_index) const;
   void maybe_start_lsp_for_current_buffer();
   void mark_dirty() {
     cur_buffer().dirty = true;

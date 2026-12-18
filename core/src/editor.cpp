@@ -228,6 +228,12 @@ void Editor::save() {
   cur_buffer().recovery_debounce.clear();
   refresh_abs_path_and_baseline();
   clear_swap(cur_buffer().abs_path);
+  if (diff_session_) {
+    size_t cur_buf = current_buffer_index();
+    if (cur_buf == diff_session_->buffer_a || cur_buf == diff_session_->buffer_b) {
+      diff_update();
+    }
+  }
 }
 
 void Editor::save_as(const std::string& path) {
@@ -432,8 +438,9 @@ void Editor::discard_buffer() {
     for (Window& w : windows_) {
       w.buffer_index = 0;
       w.cursor = Cursor{};
+      w.top_row = 0;
     }
-    diff_pair_.reset();
+    diff_session_.reset();
     return;
   }
 
@@ -458,12 +465,12 @@ void Editor::discard_buffer() {
   for (Window& w : windows_) {
     if (w.buffer_index > closing) --w.buffer_index;
   }
-  if (diff_pair_) {
-    if (diff_pair_->buffer_a == closing || diff_pair_->buffer_b == closing) {
-      diff_pair_.reset();
+  if (diff_session_) {
+    if (diff_session_->buffer_a == closing || diff_session_->buffer_b == closing) {
+      diff_off();
     } else {
-      if (diff_pair_->buffer_a > closing) --diff_pair_->buffer_a;
-      if (diff_pair_->buffer_b > closing) --diff_pair_->buffer_b;
+      if (diff_session_->buffer_a > closing) --diff_session_->buffer_a;
+      if (diff_session_->buffer_b > closing) --diff_session_->buffer_b;
     }
   }
 }
@@ -524,9 +531,13 @@ void Editor::do_split(SplitLayout requested) {
   if (split_layout_ == SplitLayout::Single) {
     split_layout_ = requested;
   }
+  size_t insert_pos = current_window_ + 1;
   Window new_window = windows_[current_window_];
-  windows_.insert(windows_.begin() + static_cast<std::ptrdiff_t>(current_window_) + 1,
-                   new_window);
+  windows_.insert(windows_.begin() + static_cast<std::ptrdiff_t>(insert_pos), new_window);
+  if (diff_session_) {
+    if (diff_session_->window_a >= insert_pos) ++diff_session_->window_a;
+    if (diff_session_->window_b >= insert_pos) ++diff_session_->window_b;
+  }
   ++current_window_;
 }
 
@@ -543,12 +554,22 @@ void Editor::close_window() {
   if (windows_.size() <= 1) {
     return;
   }
-  windows_.erase(windows_.begin() + static_cast<std::ptrdiff_t>(current_window_));
+  size_t closing_win = current_window_;
+  if (diff_session_) {
+    if (closing_win == diff_session_->window_a || closing_win == diff_session_->window_b) {
+      diff_off();
+    } else {
+      if (diff_session_->window_a > closing_win) --diff_session_->window_a;
+      if (diff_session_->window_b > closing_win) --diff_session_->window_b;
+    }
+  }
+  windows_.erase(windows_.begin() + static_cast<std::ptrdiff_t>(closing_win));
   if (current_window_ >= windows_.size()) {
     current_window_ = windows_.size() - 1;
   }
   if (windows_.size() == 1) {
     split_layout_ = SplitLayout::Single;
+    diff_session_.reset();
   }
 }
 
@@ -564,41 +585,401 @@ std::vector<std::string> buffer_lines(const PieceTable& content) {
 }
 }  // namespace
 
-void Editor::diff_with(const std::string& path) {
-  if (diff_pair_ && windows_.size() == 2) {
-    // Already comparing with exactly one other pane -- swap what's
-    // shown in that pane for the newly picked file instead of splitting
-    // again. Without this, calling diff_with() a second time stacked a
-    // third window while diff_status_for_window() (which only knows
-    // about the latest pair) silently stopped coloring the first pane,
-    // since its buffer no longer matched either side of the new pair.
-    size_t original_buffer = cur_window().buffer_index;
-    size_t other_window = (current_window_ == 0) ? 1 : 0;
-    set_current_window(other_window);
-    open_buffer(path);
-    size_t other_buffer = cur_window().buffer_index;
-    diff_pair_ = DiffPair{original_buffer, other_buffer};
+namespace {
+
+size_t clamp_row_delta(size_t current, std::ptrdiff_t delta, size_t max_row) {
+  if (delta >= 0) {
+    size_t add = static_cast<size_t>(delta);
+    if (add >= max_row || current >= max_row - add) {
+      return max_row;
+    }
+    return current + add;
+  }
+  size_t sub = static_cast<size_t>(-(delta + 1)) + 1;
+  return sub >= current ? 0 : current - sub;
+}
+
+}  // namespace
+
+size_t Editor::window_top_row(size_t window_index) const {
+  if (window_index >= windows_.size()) return 0;
+  return windows_[window_index].top_row;
+}
+
+void Editor::set_window_top_row(size_t window_index, size_t row) {
+  if (window_index >= windows_.size()) return;
+  size_t max_row = window_max_top_row(window_index);
+  windows_[window_index].top_row = std::min(row, max_row);
+}
+
+size_t Editor::window_max_top_row(size_t window_index) const {
+  if (window_index >= windows_.size()) return 0;
+  if (is_diff_window(window_index) && !diff_session_->aligned.timed_out &&
+      !diff_session_->aligned.rows.empty()) {
+    return diff_session_->aligned.rows.size() - 1;
+  }
+  size_t lines = buffers_[windows_[window_index].buffer_index].content.line_count();
+  return lines > 0 ? lines - 1 : 0;
+}
+
+size_t Editor::cursor_visual_row(size_t window_index) const {
+  if (window_index >= windows_.size()) return 0;
+  size_t line = windows_[window_index].cursor.line;
+  if (is_diff_window(window_index) && !diff_session_->aligned.timed_out) {
+    const auto& map = (window_index == diff_session_->window_a)
+                          ? diff_session_->aligned.left_line_to_row
+                          : diff_session_->aligned.right_line_to_row;
+    if (!map.empty()) {
+      return map[std::min(line, map.size() - 1)];
+    }
+  }
+  return line;
+}
+
+void Editor::scroll_window_by(size_t window_index, std::ptrdiff_t delta, size_t max_row) {
+  if (window_index >= windows_.size() || delta == 0) return;
+  windows_[window_index].top_row =
+      clamp_row_delta(windows_[window_index].top_row, delta, max_row);
+
+  if (diff_sync_scroll() && is_diff_window(window_index)) {
+    size_t partner = (window_index == diff_session_->window_a) ? diff_session_->window_b
+                                                               : diff_session_->window_a;
+    if (partner < windows_.size() && partner != window_index) {
+      size_t partner_max = window_max_top_row(partner);
+      windows_[partner].top_row =
+          clamp_row_delta(windows_[partner].top_row, delta, partner_max);
+    }
+  }
+}
+
+void Editor::ensure_cursor_visible(size_t window_index, size_t visible_rows) {
+  if (window_index >= windows_.size()) return;
+  size_t cursor_row = cursor_visual_row(window_index);
+  size_t old_top = windows_[window_index].top_row;
+  size_t new_top = old_top;
+  if (cursor_row < new_top) {
+    new_top = cursor_row;
+  } else if (visible_rows > 0 && cursor_row >= new_top + visible_rows) {
+    new_top = cursor_row - visible_rows + 1;
+  }
+  size_t max_row = window_max_top_row(window_index);
+  new_top = std::min(new_top, max_row);
+  if (new_top == old_top) return;
+
+  windows_[window_index].top_row = new_top;
+  if (diff_sync_scroll() && is_diff_window(window_index)) {
+    size_t partner = (window_index == diff_session_->window_a) ? diff_session_->window_b
+                                                               : diff_session_->window_a;
+    if (partner < windows_.size() && partner != window_index) {
+      std::ptrdiff_t delta =
+          static_cast<std::ptrdiff_t>(new_top) - static_cast<std::ptrdiff_t>(old_top);
+      size_t partner_max = window_max_top_row(partner);
+      windows_[partner].top_row =
+          clamp_row_delta(windows_[partner].top_row, delta, partner_max);
+    }
+  }
+}
+
+void Editor::recompute_diff(const DiffOptions& options, bool reset_scroll) {
+  if (!diff_session_) return;
+  DiffSession& ds = *diff_session_;
+  const PieceTable& buf_a = buffers_[ds.buffer_a].content;
+  const PieceTable& buf_b = buffers_[ds.buffer_b].content;
+
+  ds.aligned = compute_aligned_diff(buffer_lines(buf_a), buffer_lines(buf_b), options);
+  ds.rev_a = buf_a.revision();
+  ds.rev_b = buf_b.revision();
+
+  if (ds.aligned.timed_out) {
+    mode_sm_.set_error("Diff timed out (files too large or different); highlighting skipped");
+  } else if (mode_sm_.last_error().rfind("Diff timed out", 0) == 0) {
+    mode_sm_.set_error("");
+  }
+
+  if (reset_scroll) {
+    windows_[ds.window_a].top_row = 0;
+    windows_[ds.window_b].top_row = 0;
+  } else {
+    windows_[ds.window_a].top_row =
+        std::min(windows_[ds.window_a].top_row, window_max_top_row(ds.window_a));
+    windows_[ds.window_b].top_row =
+        std::min(windows_[ds.window_b].top_row, window_max_top_row(ds.window_b));
+  }
+}
+
+void Editor::diff_with(const std::string& path, const DiffOptions& options) {
+  if (is_binary_content(cur_buffer().content.to_string())) {
+    mode_sm_.set_error("Cannot compare binary file");
     return;
   }
+
+  // Sniff target before splitting so a binary or too-large file never leaves
+  // an unwanted empty split pane behind.
+  bool already_open = false;
+  for (const Buffer& b : buffers_) {
+    if (!path.empty() && b.filename == path) {
+      already_open = true;
+      if (is_binary_content(b.content.to_string())) {
+        mode_sm_.set_error("Cannot compare binary file: " + path);
+        return;
+      }
+      break;
+    }
+  }
+  if (!already_open && !path.empty()) {
+    try {
+      std::string raw = read_file(path);
+      if (is_binary_content(raw)) {
+        mode_sm_.set_error("Cannot compare binary file: " + path);
+        return;
+      }
+    } catch (const FileTooLargeError& e) {
+      mode_sm_.set_error(e.what());
+      return;
+    } catch (const FileIoError&) {
+      // Non-existent path: open_buffer() will create an empty buffer with that
+      // name, which is not binary.
+    }
+  }
+
+  size_t original_window = current_window_;
   size_t original_buffer = cur_window().buffer_index;
-  split_vertical();
-  open_buffer(path);
+  size_t other_window = 0;
+
+  if (diff_session_ && windows_.size() == 2) {
+    // Already comparing with exactly one other pane -- swap what's
+    // shown in that pane for the newly picked file instead of splitting
+    // again.
+    other_window = (original_window == 0) ? 1 : 0;
+    set_current_window(other_window);
+    open_buffer(path);
+  } else {
+    split_vertical();
+    other_window = current_window_;
+    open_buffer(path);
+  }
+
   size_t other_buffer = cur_window().buffer_index;
-  diff_pair_ = DiffPair{original_buffer, other_buffer};
+  DiffSession session;
+  session.window_a = original_window;
+  session.window_b = other_window;
+  session.buffer_a = original_buffer;
+  session.buffer_b = other_buffer;
+  session.sync_scroll = true;
+  diff_session_ = std::move(session);
+  recompute_diff(options, /*reset_scroll=*/true);
+}
+
+void Editor::diff_this(const DiffOptions& options) {
+  if (windows_.size() < 2) {
+    mode_sm_.set_error("Need at least two windows for :diffthis");
+    return;
+  }
+  size_t win_a = (windows_.size() == 2) ? 0 : current_window_;
+  size_t win_b = (windows_.size() == 2) ? 1 : (current_window_ + 1) % windows_.size();
+  size_t buf_a = windows_[win_a].buffer_index;
+  size_t buf_b = windows_[win_b].buffer_index;
+
+  if (is_binary_content(buffers_[buf_a].content.to_string()) ||
+      is_binary_content(buffers_[buf_b].content.to_string())) {
+    mode_sm_.set_error("Cannot compare binary file");
+    return;
+  }
+
+  DiffSession session;
+  session.window_a = win_a;
+  session.window_b = win_b;
+  session.buffer_a = buf_a;
+  session.buffer_b = buf_b;
+  session.sync_scroll = true;
+  diff_session_ = std::move(session);
+  recompute_diff(options, /*reset_scroll=*/true);
+}
+
+void Editor::diff_off() {
+  if (!diff_session_) return;
+  // Convert aligned visual top_row back to a valid buffer line for each pane
+  // so exiting compare mode doesn't leave top_row past EOF.
+  auto restore_top = [&](size_t win_idx, bool is_left) {
+    if (win_idx >= windows_.size()) return;
+    size_t lines = buffers_[windows_[win_idx].buffer_index].content.line_count();
+    size_t max_line = lines > 0 ? lines - 1 : 0;
+    const auto& rows = diff_session_->aligned.rows;
+    size_t row = windows_[win_idx].top_row;
+    if (!diff_session_->aligned.timed_out && row < rows.size()) {
+      for (size_t r = row; r < rows.size(); ++r) {
+        const auto& opt = is_left ? rows[r].left_line : rows[r].right_line;
+        if (opt.has_value()) {
+          windows_[win_idx].top_row = std::min(*opt, max_line);
+          return;
+        }
+      }
+    }
+    windows_[win_idx].top_row = std::min(row, max_line);
+  };
+  restore_top(diff_session_->window_a, true);
+  restore_top(diff_session_->window_b, false);
+  diff_session_.reset();
+}
+
+void Editor::diff_update(const DiffOptions& options) {
+  if (!diff_session_) {
+    mode_sm_.set_error("Not in diff mode");
+    return;
+  }
+  const DiffSession& ds = *diff_session_;
+  if (is_binary_content(buffers_[ds.buffer_a].content.to_string()) ||
+      is_binary_content(buffers_[ds.buffer_b].content.to_string())) {
+    diff_off();
+    mode_sm_.set_error("Cannot compare binary file");
+    return;
+  }
+  recompute_diff(options, /*reset_scroll=*/false);
+}
+
+bool Editor::is_diff_window(size_t window_index) const {
+  if (!diff_session_ || window_index >= windows_.size()) return false;
+  return window_index == diff_session_->window_a || window_index == diff_session_->window_b;
+}
+
+bool Editor::diff_window_is_left(size_t window_index) const {
+  return diff_session_.has_value() && window_index == diff_session_->window_a;
+}
+
+bool Editor::is_diff_stale() const {
+  if (!diff_session_) return false;
+  return buffers_[diff_session_->buffer_a].content.revision() != diff_session_->rev_a ||
+         buffers_[diff_session_->buffer_b].content.revision() != diff_session_->rev_b;
+}
+
+bool Editor::is_diff_timed_out() const {
+  return diff_session_.has_value() && diff_session_->aligned.timed_out;
+}
+
+const AlignedDiff* Editor::aligned_diff() const {
+  if (!diff_session_ || diff_session_->aligned.timed_out) return nullptr;
+  return &diff_session_->aligned;
+}
+
+bool Editor::diff_sync_scroll() const {
+  return diff_session_.has_value() && diff_session_->sync_scroll;
+}
+
+void Editor::set_diff_sync_scroll(bool enabled) {
+  if (diff_session_) {
+    diff_session_->sync_scroll = enabled;
+  }
+}
+
+void Editor::toggle_diff_sync_scroll() {
+  if (diff_session_) {
+    diff_session_->sync_scroll = !diff_session_->sync_scroll;
+  }
+}
+
+bool Editor::next_diff_hunk(int count) {
+  if (!diff_session_ || diff_session_->aligned.timed_out || !is_diff_window(current_window_)) {
+    return false;
+  }
+  count = std::max(count, 1);
+  const auto& hunks = diff_session_->aligned.hunks;
+  size_t cur_row = cursor_visual_row(current_window_);
+
+  const DiffHunk* target = nullptr;
+  int seen = 0;
+  for (const DiffHunk& h : hunks) {
+    if (h.start_row > cur_row) {
+      target = &h;
+      if (++seen == count) break;
+    }
+  }
+  if (!target) {
+    mode_sm_.set_error("no more changes");
+    return false;
+  }
+
+  bool is_left = (current_window_ == diff_session_->window_a);
+  std::optional<size_t> target_line = is_left ? target->left_start_line : target->right_start_line;
+  size_t max_line = buffer().line_count() > 0 ? buffer().line_count() - 1 : 0;
+  size_t line = target_line ? std::min(*target_line, max_line) : 0;
+  set_cursor(Cursor{line, 0});
+  clamp_cursor_to_line();
+  if (mode_sm_.last_error() == "no more changes") {
+    mode_sm_.set_error("");
+  }
+
+  size_t scroll_top = target->start_row > 3 ? target->start_row - 3 : 0;
+  size_t max_top = window_max_top_row(current_window_);
+  scroll_top = std::min(scroll_top, max_top);
+  windows_[current_window_].top_row = scroll_top;
+  if (diff_session_->sync_scroll) {
+    size_t partner = is_left ? diff_session_->window_b : diff_session_->window_a;
+    if (partner < windows_.size()) {
+      windows_[partner].top_row = std::min(scroll_top, window_max_top_row(partner));
+    }
+  }
+  return true;
+}
+
+bool Editor::prev_diff_hunk(int count) {
+  if (!diff_session_ || diff_session_->aligned.timed_out || !is_diff_window(current_window_)) {
+    return false;
+  }
+  count = std::max(count, 1);
+  const auto& hunks = diff_session_->aligned.hunks;
+  size_t cur_row = cursor_visual_row(current_window_);
+
+  const DiffHunk* target = nullptr;
+  int seen = 0;
+  for (size_t idx = hunks.size(); idx-- > 0;) {
+    if (hunks[idx].start_row < cur_row) {
+      target = &hunks[idx];
+      if (++seen == count) break;
+    }
+  }
+  if (!target) {
+    mode_sm_.set_error("no more changes");
+    return false;
+  }
+
+  bool is_left = (current_window_ == diff_session_->window_a);
+  std::optional<size_t> target_line = is_left ? target->left_start_line : target->right_start_line;
+  size_t max_line = buffer().line_count() > 0 ? buffer().line_count() - 1 : 0;
+  size_t line = target_line ? std::min(*target_line, max_line) : 0;
+  set_cursor(Cursor{line, 0});
+  clamp_cursor_to_line();
+  if (mode_sm_.last_error() == "no more changes") {
+    mode_sm_.set_error("");
+  }
+
+  size_t scroll_top = target->start_row > 3 ? target->start_row - 3 : 0;
+  size_t max_top = window_max_top_row(current_window_);
+  scroll_top = std::min(scroll_top, max_top);
+  windows_[current_window_].top_row = scroll_top;
+  if (diff_session_->sync_scroll) {
+    size_t partner = is_left ? diff_session_->window_b : diff_session_->window_a;
+    if (partner < windows_.size()) {
+      windows_[partner].top_row = std::min(scroll_top, window_max_top_row(partner));
+    }
+  }
+  return true;
 }
 
 std::vector<DiffLineStatus> Editor::diff_status_for_window(size_t window_index) const {
-  if (!diff_pair_ || window_index >= windows_.size()) {
+  if (!is_diff_window(window_index) || diff_session_->aligned.timed_out) {
     return {};
   }
-  size_t buf_index = windows_[window_index].buffer_index;
-  if (buf_index != diff_pair_->buffer_a && buf_index != diff_pair_->buffer_b) {
-    return {};
+  bool is_left = (window_index == diff_session_->window_a);
+  const auto& line_map = is_left ? diff_session_->aligned.left_line_to_row
+                                 : diff_session_->aligned.right_line_to_row;
+  std::vector<DiffLineStatus> out(line_map.size(), DiffLineStatus::Unchanged);
+  for (const AlignedDiffRow& row : diff_session_->aligned.rows) {
+    const auto& line = is_left ? row.left_line : row.right_line;
+    if (line.has_value() && *line < out.size()) {
+      out[*line] = is_left ? row.left_status : row.right_status;
+    }
   }
-
-  DiffResult result = diff_lines(buffer_lines(buffers_[diff_pair_->buffer_a].content),
-                                  buffer_lines(buffers_[diff_pair_->buffer_b].content));
-  return (buf_index == diff_pair_->buffer_a) ? result.left : result.right;
+  return out;
 }
 
 const std::vector<DiffLineStatus>& Editor::git_diff_status() {

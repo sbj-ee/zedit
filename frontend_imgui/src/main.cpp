@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "cli.hpp"
 #include "font_manager.hpp"
 #include "theme.hpp"
 #include "update_ui.hpp"
@@ -90,24 +91,54 @@ ImTextureID load_icon_gl_texture() {
   return static_cast<ImTextureID>(texture);
 }
 
-zedit::core::Editor make_editor(int argc, char** argv) {
-  if (argc < 2) {
-    return zedit::core::Editor();
+bool make_editor(const zedit::frontend::CliArgs& cli, zedit::core::Editor& out) {
+  if (!cli.error.empty()) {
+    std::fprintf(stderr, "zedit: %s\n", cli.error.c_str());
+    return false;
+  }
+  if (cli.diff_mode) {
+    try {
+      // Both files must exist and be readable for `ze -d a b` -- a missing
+      // path is an error, not a blank window.
+      std::string content_a = zedit::core::read_file(cli.file_a);
+      std::string content_b = zedit::core::read_file(cli.file_b);
+      if (zedit::core::is_binary_content(content_a)) {
+        std::fprintf(stderr, "zedit: cannot compare binary file: %s\n", cli.file_a.c_str());
+        return false;
+      }
+      if (zedit::core::is_binary_content(content_b)) {
+        std::fprintf(stderr, "zedit: cannot compare binary file: %s\n", cli.file_b.c_str());
+        return false;
+      }
+      out = zedit::core::Editor::open_file(cli.file_a);
+      out.diff_with(cli.file_b);
+      return true;
+    } catch (const zedit::core::FileIoError& e) {
+      std::fprintf(stderr, "zedit: %s\n", e.what());
+      return false;
+    }
+  }
+  if (cli.file_a.empty()) {
+    out = zedit::core::Editor();
+    return true;
   }
   try {
-    return zedit::core::Editor::open_file(argv[1]);
+    out = zedit::core::Editor::open_file(cli.file_a);
+    return true;
   } catch (const zedit::core::FileTooLargeError& e) {
-    // Deliberately does NOT set_filename(argv[1]) here, unlike the
+    // Deliberately does NOT set_filename(cli.file_a) here, unlike the
     // FileIoError case below -- attaching the huge file's name to this
     // empty buffer would let a later save silently overwrite it.
     std::fprintf(stderr, "zedit: %s (starting with an empty, unnamed buffer)\n", e.what());
-    return zedit::core::Editor();
+    out = zedit::core::Editor();
+    return true;
   } catch (const zedit::core::FileIoError& e) {
     std::fprintf(stderr, "zedit: %s (starting with an empty buffer)\n",
                  e.what());
     zedit::core::Editor ed;
-    ed.set_filename(argv[1]);
-    return ed;
+    ed.set_filename(cli.file_a);
+    out = std::move(ed);
+    return true;
   }
 }
 
@@ -133,6 +164,16 @@ int main(int argc, char** argv) {
   // Writing to a language server that has exited must fail with EPIPE, not
   // kill the editor with SIGPIPE (exit 141) and lose unsaved buffers.
   ::signal(SIGPIPE, SIG_IGN);
+
+  // Parse CLI and load initial buffer(s) before creating a window so an
+  // invalid invocation (e.g. `ze -d` with missing/binary files) exits
+  // cleanly with an error instead of flashing a blank window.
+  zedit::frontend::CliArgs cli = zedit::frontend::parse_cli_args(argc, argv);
+  zedit::core::Editor editor;
+  if (!make_editor(cli, editor)) {
+    return 1;
+  }
+
   glfwSetErrorCallback(glfw_error_callback);
   if (!glfwInit()) {
     return 1;
@@ -187,7 +228,6 @@ int main(int argc, char** argv) {
   ImGui_ImplGlfw_InitForOpenGL(window, true);
   ImGui_ImplOpenGL3_Init(glsl_version);
 
-  zedit::core::Editor editor = make_editor(argc, argv);
   apply_config(editor);
   zedit::frontend::apply_chrome_style(ImGui::GetStyle());
   zedit::frontend::App app(std::move(editor), font, icon_texture);

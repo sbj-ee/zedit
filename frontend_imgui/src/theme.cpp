@@ -96,6 +96,11 @@ ImU32 default_for_name(std::string_view name) {
   if (name == "mode_command") return IM_COL32(138, 108, 191, 255);
   if (name == "mode_search") return IM_COL32(196, 132, 58, 255);
   if (name == "mode_selection") return IM_COL32(102, 143, 230, 255);
+  // Two-file diff view highlights. Substituted lines use diff_delete on the
+  // left and diff_add on the right (no separate diff_change key).
+  if (name == "diff_add") return IM_COL32(60, 130, 70, 255);
+  if (name == "diff_delete") return IM_COL32(150, 60, 60, 255);
+  if (name == "diff_filler") return IM_COL32(21, 32, 26, 255);
   return IM_COL32(220, 220, 220, 255);  // "text" and anything unrecognized
 }
 
@@ -123,6 +128,12 @@ ImU32 inactive_border_color() { return color_for_name("inactive_border"); }
 ImU32 status_bar_color() { return color_for_name("status_bar"); }
 
 ImU32 theme_color(std::string_view name) { return color_for_name(name); }
+
+ImU32 theme_color_with_alpha(std::string_view name, uint8_t alpha) {
+  ImU32 c = color_for_name(name);
+  return (c & ~static_cast<ImU32>(IM_COL32_A_MASK)) |
+         (static_cast<ImU32>(alpha) << IM_COL32_A_SHIFT);
+}
 
 ImU32 contrasting_text_color(ImU32 background) {
   ImVec4 c = ImGui::ColorConvertU32ToFloat4(background);

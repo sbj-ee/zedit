@@ -52,6 +52,18 @@ ExCommand parse_ex_command(std::string_view input) {
   if (input == "close" || input == "clo") {
     return ExCommand{ExCommandKind::CloseWindow};
   }
+  if (input == "diffoff") {
+    return ExCommand{ExCommandKind::DiffOff};
+  }
+  if (input == "diffupdate") {
+    return ExCommand{ExCommandKind::DiffUpdate};
+  }
+  if (input == "diffthis") {
+    return ExCommand{ExCommandKind::DiffThis};
+  }
+  if (input == "diffsync") {
+    return ExCommand{ExCommandKind::DiffSync};
+  }
   if (input[0] == 'e' && (input.size() == 1 || input[1] == ' ')) {
     ExCommand cmd{ExCommandKind::Edit, {}};
     std::string_view rest = input.substr(1);
@@ -61,16 +73,17 @@ ExCommand parse_ex_command(std::string_view input) {
     cmd.argument = std::string(rest);
     return cmd;
   }
-  constexpr std::string_view kDiffPrefix = "diff";
-  if (input.size() > kDiffPrefix.size() && input.substr(0, kDiffPrefix.size()) == kDiffPrefix &&
-      input[kDiffPrefix.size()] == ' ') {
-    ExCommand cmd{ExCommandKind::Diff, {}};
-    std::string_view rest = input.substr(kDiffPrefix.size());
-    while (!rest.empty() && rest.front() == ' ') {
-      rest.remove_prefix(1);
+  for (std::string_view prefix : {std::string_view("diffsplit"), std::string_view("diff")}) {
+    if (input.size() > prefix.size() && input.substr(0, prefix.size()) == prefix &&
+        input[prefix.size()] == ' ') {
+      ExCommand cmd{ExCommandKind::Diff, {}};
+      std::string_view rest = input.substr(prefix.size());
+      while (!rest.empty() && rest.front() == ' ') {
+        rest.remove_prefix(1);
+      }
+      cmd.argument = std::string(rest);
+      return cmd;
     }
-    cmd.argument = std::string(rest);
-    return cmd;
   }
   constexpr std::string_view kLuaPrefix = "lua";
   if (input.size() > kLuaPrefix.size() && input.substr(0, kLuaPrefix.size()) == kLuaPrefix &&

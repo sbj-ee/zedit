@@ -312,6 +312,25 @@ void ModeStateMachine::set_editing_style(EditingStyle style) {
 KeyResult ModeStateMachine::handle_gedit_key(KeyEvent ev, Editor& ed) {
   bool has_selection = (mode_ == Mode::Visual || mode_ == Mode::VisualLine);
 
+  // Alt+Down / Alt+Up (Option+Down / Option+Up on macOS): jump between
+  // diff hunks when compare mode is active. Outside compare mode, preserve
+  // today's behavior (acts as plain Up/Down).
+  if (ev.key == Key::AltDown) {
+    if (ed.is_diffing()) {
+      mode_ = Mode::Insert;
+      ed.next_diff_hunk(1);
+      return KeyResult{};
+    }
+    ev.key = Key::Down;
+  } else if (ev.key == Key::AltUp) {
+    if (ed.is_diffing()) {
+      mode_ = Mode::Insert;
+      ed.prev_diff_hunk(1);
+      return KeyResult{};
+    }
+    ev.key = Key::Up;
+  }
+
   if (ev.key == Key::ShiftLeft || ev.key == Key::ShiftRight || ev.key == Key::ShiftUp ||
       ev.key == Key::ShiftDown) {
     if (!has_selection) {
@@ -568,12 +587,12 @@ KeyResult ModeStateMachine::handle_normal(KeyEvent ev, Editor& ed) {
     reset_pending();
     return KeyResult{};
   }
-  if (ev.key == Key::Up) {
+  if (ev.key == Key::Up || ev.key == Key::AltUp) {
     apply_plain_motion('k', ed, repeat);
     reset_pending();
     return KeyResult{};
   }
-  if (ev.key == Key::Down) {
+  if (ev.key == Key::Down || ev.key == Key::AltDown) {
     apply_plain_motion('j', ed, repeat);
     reset_pending();
     return KeyResult{};
@@ -589,6 +608,23 @@ KeyResult ModeStateMachine::handle_normal(KeyEvent ev, Editor& ed) {
     if (ch >= 'a' && ch <= 'z') {
       pending_.register_name = ch;
       return KeyResult{};
+    }
+    reset_pending();
+    return KeyResult{};
+  }
+
+  if (pending_.awaiting_bracket_next) {
+    pending_.awaiting_bracket_next = false;
+    if (ch == 'c') {
+      ed.next_diff_hunk(repeat);
+    }
+    reset_pending();
+    return KeyResult{};
+  }
+  if (pending_.awaiting_bracket_prev) {
+    pending_.awaiting_bracket_prev = false;
+    if (ch == 'c') {
+      ed.prev_diff_hunk(repeat);
     }
     reset_pending();
     return KeyResult{};
@@ -704,6 +740,12 @@ KeyResult ModeStateMachine::handle_normal(KeyEvent ev, Editor& ed) {
     case 'g':
       pending_.awaiting_g_command = true;
       return KeyResult{};
+    case ']':
+      pending_.awaiting_bracket_next = true;
+      return KeyResult{};
+    case '[':
+      pending_.awaiting_bracket_prev = true;
+      return KeyResult{};
     case 'K':
       ed.request_hover();
       break;
@@ -791,9 +833,9 @@ KeyResult ModeStateMachine::handle_insert(KeyEvent ev, Editor& ed) {
     ed.move_left();
   } else if (ev.key == Key::Right) {
     ed.move_right();
-  } else if (ev.key == Key::Up) {
+  } else if (ev.key == Key::Up || ev.key == Key::AltUp) {
     ed.move_up();
-  } else if (ev.key == Key::Down) {
+  } else if (ev.key == Key::Down || ev.key == Key::AltDown) {
     ed.move_down();
   } else if (ev.key == Key::Char) {
     ed.insert_char(ev.ch);
@@ -832,11 +874,11 @@ KeyResult ModeStateMachine::handle_visual(KeyEvent ev, Editor& ed) {
     apply_plain_motion('l', ed, 1);
     return KeyResult{};
   }
-  if (ev.key == Key::Up) {
+  if (ev.key == Key::Up || ev.key == Key::AltUp) {
     apply_plain_motion('k', ed, 1);
     return KeyResult{};
   }
-  if (ev.key == Key::Down) {
+  if (ev.key == Key::Down || ev.key == Key::AltDown) {
     apply_plain_motion('j', ed, 1);
     return KeyResult{};
   }
@@ -987,6 +1029,18 @@ KeyResult ModeStateMachine::handle_command_line(KeyEvent ev, Editor& ed) {
       } else {
         ed.diff_with(cmd.argument);
       }
+      break;
+    case ExCommandKind::DiffOff:
+      ed.diff_off();
+      break;
+    case ExCommandKind::DiffUpdate:
+      ed.diff_update();
+      break;
+    case ExCommandKind::DiffThis:
+      ed.diff_this();
+      break;
+    case ExCommandKind::DiffSync:
+      ed.toggle_diff_sync_scroll();
       break;
     case ExCommandKind::Lua: {
       // Live scripting hook: runs the same zedit.set_option/map API the

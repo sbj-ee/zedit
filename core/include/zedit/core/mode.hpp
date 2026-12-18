@@ -33,6 +33,8 @@ enum class Key {
   ShiftRight,
   ShiftUp,
   ShiftDown,
+  AltUp,
+  AltDown,
   CtrlR,
   CtrlW,
   CtrlA,

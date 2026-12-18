@@ -24,6 +24,9 @@ the theme and can be changed from `init.lua` with `zedit.set_color()`:
 | `mode_command` | COMMAND mode badge (the `:` line)                                     | `#8a6cbf` |
 | `mode_search`  | SEARCH mode badge (the `/` line)                                      | `#c4843a` |
 | `mode_selection` | SELECTION badge in gedit style, while a selection is active         | `#668fe6` |
+| `diff_add`       | added line wash in two-file diff (also right side of a substitution) | `#3c8246` |
+| `diff_delete`    | removed line wash in two-file diff (also left side of a substitution) | `#963c3c` |
+| `diff_filler`    | empty alignment filler row in two-file diff                         | `#15201a` |
 
 The editor background is near-black (about `#0f0f0f`), and the defaults are a
 muted green family chosen to stand out from it without competing with the

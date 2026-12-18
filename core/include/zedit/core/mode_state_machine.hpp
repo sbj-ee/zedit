@@ -85,7 +85,9 @@ class ModeStateMachine {
     bool awaiting_inner_object = false;
     bool awaiting_register_name = false;
     char register_name = 0;  // 0 = unnamed
-    bool awaiting_g_command = false;  // 'g' prefix, e.g. "gd" (go to definition)
+    bool awaiting_g_command = false;       // 'g' prefix, e.g. "gd" (go to definition)
+    bool awaiting_bracket_next = false;    // ']' prefix, e.g. "]c" (next diff hunk)
+    bool awaiting_bracket_prev = false;    // '[' prefix, e.g. "[c" (previous diff hunk)
   };
 
   // What '.' replays. Kinds that enter Insert mode (PlainInsert, and any

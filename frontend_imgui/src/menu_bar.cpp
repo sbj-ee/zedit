@@ -294,6 +294,31 @@ void render_menu_bar(Editor& ed, ImTextureID icon_texture, bool& word_wrap,
       if (ImGui::MenuItem("Compare With...")) {
         compare_with_requested = true;
       }
+      const bool diffing = ed.is_diffing();
+      const bool vim_style = (ed.editing_style() == zedit::core::EditingStyle::Vim);
+#ifdef __APPLE__
+      const char* next_shortcut = vim_style ? "]c" : "Option+Down";
+      const char* prev_shortcut = vim_style ? "[c" : "Option+Up";
+#else
+      const char* next_shortcut = vim_style ? "]c" : "Alt+Down";
+      const char* prev_shortcut = vim_style ? "[c" : "Alt+Up";
+#endif
+      if (ImGui::MenuItem("Next Change", next_shortcut, false, diffing)) {
+        ed.next_diff_hunk(1);
+      }
+      if (ImGui::MenuItem("Previous Change", prev_shortcut, false, diffing)) {
+        ed.prev_diff_hunk(1);
+      }
+      if (ImGui::MenuItem("Refresh Diff", ":diffupdate", false, diffing)) {
+        ed.diff_update();
+      }
+      bool sync_scroll = ed.diff_sync_scroll();
+      if (ImGui::MenuItem("Synchronized Scrolling", ":diffsync", &sync_scroll, diffing)) {
+        ed.set_diff_sync_scroll(sync_scroll);
+      }
+      if (ImGui::MenuItem("Exit Compare", ":diffoff", false, diffing)) {
+        ed.diff_off();
+      }
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help")) {
@@ -365,6 +390,11 @@ void render_menu_bar(Editor& ed, ImTextureID icon_texture, bool& word_wrap,
       {"Sort Lines (Z-A)", "", [&ed] { sort_selection_or_all(ed, /*reverse=*/true); }},
       {"Compare With...", "",
        [&compare_with_requested] { compare_with_requested = true; }},
+      {"Next Change", "]c", [&ed] { ed.next_diff_hunk(1); }},
+      {"Previous Change", "[c", [&ed] { ed.prev_diff_hunk(1); }},
+      {"Refresh Diff", ":diffupdate", [&ed] { ed.diff_update(); }},
+      {"Toggle Synchronized Scrolling", ":diffsync", [&ed] { ed.toggle_diff_sync_scroll(); }},
+      {"Exit Compare", ":diffoff", [&ed] { ed.diff_off(); }},
       {"About zedit", "", [&about_requested] { about_requested = true; }},
       {"Check for Updates", "",
        [&update_ui] { update_ui.check_now(); }},

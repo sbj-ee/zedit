@@ -32,11 +32,17 @@ std::vector<zedit::core::KeyEvent> collect_key_events(ImGuiIO& io) {
   // in ModeStateMachine's Normal/Insert/Visual handlers) rather than
   // plain Left/Right/Up/Down, so the two are never ambiguous downstream.
   bool shift_held = ImGui::IsKeyDown(ImGuiMod_Shift);
+  bool alt_held = ImGui::IsKeyDown(ImGuiMod_Alt);
   if (shift_held) {
     add_if_pressed(ImGuiKey_LeftArrow, Key::ShiftLeft);
     add_if_pressed(ImGuiKey_RightArrow, Key::ShiftRight);
     add_if_pressed(ImGuiKey_UpArrow, Key::ShiftUp);
     add_if_pressed(ImGuiKey_DownArrow, Key::ShiftDown);
+  } else if (alt_held) {
+    add_if_pressed(ImGuiKey_LeftArrow, Key::Left);
+    add_if_pressed(ImGuiKey_RightArrow, Key::Right);
+    add_if_pressed(ImGuiKey_UpArrow, Key::AltUp);
+    add_if_pressed(ImGuiKey_DownArrow, Key::AltDown);
   } else {
     add_if_pressed(ImGuiKey_LeftArrow, Key::Left);
     add_if_pressed(ImGuiKey_RightArrow, Key::Right);
