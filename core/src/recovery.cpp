@@ -159,7 +159,7 @@ bool write_all(int fd, const uint8_t* data, size_t size) {
 }  // namespace
 
 bool write_swap_atomic(const std::string& abs_path, std::string_view content,
-                       const Baseline& baseline) {
+                       const Baseline& baseline, int64_t* saved_at_ns_out) {
   if (abs_path.empty()) {
     return false;
   }
@@ -185,7 +185,8 @@ bool write_swap_atomic(const std::string& abs_path, std::string_view content,
   append_le<int64_t>(bytes, baseline.mtime_ns);
   append_le<uint64_t>(bytes, baseline.size);
   append_le<uint64_t>(bytes, baseline.inode);
-  append_le<int64_t>(bytes, wall_time_ns());
+  const int64_t saved_at = wall_time_ns();
+  append_le<int64_t>(bytes, saved_at);
   append_le<uint32_t>(bytes, 0);  // cursor_line reserved
   append_le<uint32_t>(bytes, 0);  // cursor_col reserved
   append_le<uint64_t>(bytes, static_cast<uint64_t>(content.size()));
@@ -213,6 +214,9 @@ bool write_swap_atomic(const std::string& abs_path, std::string_view content,
   if (ec) {
     delete_quiet(tmp);
     return false;
+  }
+  if (saved_at_ns_out != nullptr) {
+    *saved_at_ns_out = saved_at;
   }
   return true;
 }
@@ -298,7 +302,7 @@ std::optional<RecoveryOffer> consider_recovery(const std::string& abs_path,
     return std::nullopt;
   }
   // MVP: same Recover/Discard prompt for external-edit / clock-skew cases.
-  return RecoveryOffer{abs_path, std::move(swap->content)};
+  return RecoveryOffer{abs_path, std::move(swap->content), swap->saved_at_ns};
 }
 
 void RecoveryDebouncer::arm(std::chrono::milliseconds delay) {

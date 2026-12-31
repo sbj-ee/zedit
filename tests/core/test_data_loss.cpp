@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 
 #include "zedit/core/editor.hpp"
 #include "zedit/core/file_io.hpp"
@@ -134,10 +135,20 @@ TEST_CASE("Save doesn't cry wolf about changes on disk", "[data-loss]") {
     put("a.txt", "xone\n");
     REQUIRE_NOTHROW(ed.save());
   }
+  SECTION("the file was only touched") {
+    fs::last_write_time("a.txt", fs::last_write_time("a.txt") + std::chrono::seconds(10));
+    REQUIRE_NOTHROW(ed.save());
+    REQUIRE(get("a.txt") == "xone\n");
+  }
   SECTION("the file was deleted") {
     fs::remove("a.txt");
     REQUIRE_NOTHROW(ed.save());
     REQUIRE(get("a.txt") == "xone\n");
+  }
+  SECTION("a successful save clears an earlier status-bar error") {
+    ed.report_error("earlier error");
+    REQUIRE_NOTHROW(ed.save());
+    REQUIRE(ed.last_error().empty());
   }
 }
 
@@ -253,7 +264,8 @@ TEST_CASE("Deliberately discarded changes aren't offered for recovery", "[data-l
   put("b.txt", "b\n");
   Editor ed = Editor::open_file("a.txt");
   type(ed, "ix\x1b");
-  leave_swap("a.txt", "xa\n");  // what poll_recovery() writes after 2s
+  ed.flush_recovery();
+  REQUIRE(has_swap("a.txt"));
 
   SECTION("discard_buffer") {
     ed.discard_buffer();
@@ -271,6 +283,42 @@ TEST_CASE("Deliberately discarded changes aren't offered for recovery", "[data-l
     { Editor gone = std::move(ed); }
     REQUIRE(has_swap("a.txt"));
   }
+  SECTION(":q! does not delete a swap owned by another instance") {
+    // Another instance writes a newer swap for a.txt after ed's flush.
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    leave_swap("a.txt", "other instance's edits\n");
+    type(ed, ":q!\n");
+    REQUIRE(ed.should_quit());
+    REQUIRE(has_swap("a.txt"));
+  }
+  SECTION(":q! before this buffer ever flushed keeps another instance's swap") {
+    Editor ed2 = Editor::open_file("b.txt");
+    type(ed2, "iy\x1b");
+    leave_swap("b.txt", "other instance's edits\n");
+    type(ed2, ":q!\n");
+    REQUIRE(ed2.should_quit());
+    REQUIRE(has_swap("b.txt"));
+  }
+  SECTION(":q! after accepting recovery deletes the recovered swap") {
+    leave_swap("b.txt", "recovered text\n");
+    Editor ed2 = Editor::open_file("b.txt");
+    ed2.accept_recovery();
+    type(ed2, ":q!\n");
+    REQUIRE(ed2.should_quit());
+    REQUIRE_FALSE(has_swap("b.txt"));
+  }
+}
+
+TEST_CASE("discard_buffer clears a pending save conflict", "[data-loss]") {
+  Sandbox box;
+  put("a.txt", "one\n");
+  Editor ed = Editor::open_file("a.txt");
+  type(ed, "ix\x1b");
+  put("a.txt", "changed\n");
+  REQUIRE_THROWS_AS(ed.save(), FileChangedOnDiskError);
+  REQUIRE(ed.save_conflict_pending());
+  ed.discard_buffer();
+  REQUIRE_FALSE(ed.save_conflict_pending());
 }
 
 TEST_CASE("Every opened file's swap is offered, in order", "[data-loss][recovery]") {

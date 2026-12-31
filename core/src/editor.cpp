@@ -9,6 +9,7 @@
 
 #include "zedit/core/file_io.hpp"
 #include "zedit/core/recovery.hpp"
+#include "zedit/core/sha256.hpp"
 #include "zedit/core/languages.hpp"
 #include "zedit/core/search.hpp"
 
@@ -30,10 +31,12 @@ Editor Editor::open_file(const std::string& path) {
   Editor ed;
   // Taken before reading, so a change made while we read counts as one.
   const Baseline baseline = baseline_for_path(path);
-  ed.cur_buffer().content = PieceTable(read_file(path));
+  const std::string contents = read_file(path);
+  ed.cur_buffer().content = PieceTable(contents);
   ed.set_filename(path);
   ed.refresh_abs_path_and_baseline();
   ed.cur_buffer().disk_baseline = baseline;
+  ed.cur_buffer().disk_content_hash = sha256_hex(contents);
   ed.maybe_queue_recovery();
   return ed;
 }
@@ -246,8 +249,16 @@ bool Editor::changed_on_disk() const {
     return false;  // a device or FIFO has no contents to protect
   }
   try {
-    // Only touched, or already holding exactly what we'd write.
-    return read_file(buf.filename) != buf.content.to_string();
+    const std::string disk = read_file(buf.filename);
+    // Already holding what we'd write, or only touched (still the bytes we
+    // opened or last saved).
+    if (disk == buf.content.to_string()) {
+      return false;
+    }
+    if (!buf.disk_content_hash.empty() && sha256_hex(disk) == buf.disk_content_hash) {
+      return false;
+    }
+    return true;
   } catch (const FileIoError&) {
     return true;
   }
@@ -268,9 +279,12 @@ void Editor::save(bool force) {
 
 void Editor::finish_save() {
   save_conflict_pending_ = false;
+  mode_sm_.set_error("");
   cur_buffer().dirty = false;
   cur_buffer().recovery_debounce.clear();
   refresh_abs_path_and_baseline();
+  cur_buffer().disk_content_hash = sha256_hex(cur_buffer().content.to_string());
+  cur_buffer().owned_swap_saved_at_ns = 0;
   clear_swap(cur_buffer().abs_path);
   if (diff_session_) {
     size_t cur_buf = current_buffer_index();
@@ -287,15 +301,18 @@ void Editor::save_as(const std::string& path) {
   const std::string old_abs = cur_buffer().abs_path.empty()
                                   ? absolute_path_for_swap(filename())
                                   : cur_buffer().abs_path;
+  const int64_t old_owned_swap = cur_buffer().owned_swap_saved_at_ns;
   // Written before the buffer is renamed: if this throws, a later save must
   // still go to the old file.
   write_file(path, buffer().to_string());
   set_filename(path);
   finish_save();
-  // Path rename / Save As: drop the old key so we don't leave a stale swap.
+  // Path rename / Save As: drop the old key if we owned its swap.
   const std::string new_abs = cur_buffer().abs_path;
-  if (!old_abs.empty() && old_abs != new_abs) {
-    clear_swap(old_abs);
+  if (!old_abs.empty() && old_abs != new_abs && old_owned_swap != 0) {
+    if (auto swp = read_swap(old_abs); swp && swp->saved_at_ns == old_owned_swap) {
+      clear_swap(old_abs);
+    }
   }
 }
 
@@ -506,6 +523,7 @@ void Editor::close_buffer() {
 
 void Editor::discard_buffer() {
   size_t closing = cur_window().buffer_index;
+  save_conflict_pending_ = false;
   discard_swap(buffers_[closing]);
 
   if (buffers_.size() <= 1) {
@@ -575,8 +593,11 @@ void Editor::open_buffer(const std::string& path) {
 
   Buffer buf;
   const Baseline baseline = baseline_for_path(path);  // before reading, as in open_file()
+  std::string disk_hash;
   try {
-    buf.content = PieceTable(read_file(path));
+    std::string contents = read_file(path);
+    disk_hash = sha256_hex(contents);
+    buf.content = PieceTable(std::move(contents));
   } catch (const FileUnreadableError&) {
     // Propagate to the caller rather than falling through to the "new
     // file" handling below: silently substituting an empty buffer here
@@ -591,6 +612,7 @@ void Editor::open_buffer(const std::string& path) {
   set_filename(path);
   refresh_abs_path_and_baseline();
   cur_buffer().disk_baseline = baseline;
+  cur_buffer().disk_content_hash = std::move(disk_hash);
   maybe_queue_recovery();
 }
 
@@ -1144,6 +1166,7 @@ void Editor::accept_recovery() {
   }
   // Keep swap until a later successful save (second-crash safety).
   replace_buffer_text(offer.content);
+  cur_buffer().owned_swap_saved_at_ns = offer.saved_at_ns;
   set_cursor(Cursor{});
   clamp_cursor_to_line();
 }
@@ -1156,14 +1179,34 @@ void Editor::discard_recovery() {
   pending_recoveries_.pop_front();
 }
 
-// The user chose to drop this buffer's changes, so don't offer them back.
-// A clean buffer's swap isn't from these changes: leave it alone.
-void Editor::discard_swap(Buffer& buf) {
-  if (!buf.dirty || buf.filename.empty()) {
+void Editor::write_buffer_swap(Buffer& buf) {
+  if (buf.filename.empty() || !buf.dirty) {
     return;
   }
+  if (buf.abs_path.empty()) {
+    buf.abs_path = absolute_path_for_swap(buf.filename);
+    buf.disk_baseline = baseline_for_path(buf.abs_path);
+  }
+  int64_t saved_at = 0;
+  if (write_swap_atomic(buf.abs_path, buf.content.to_string(), buf.disk_baseline, &saved_at)) {
+    buf.owned_swap_saved_at_ns = saved_at;
+  }
+}
+
+// The user chose to drop this buffer's changes, so don't offer them back.
+// Only delete a swap file that this buffer actually wrote (or recovered from),
+// and still matches its timestamp, so we never delete another instance's swap.
+void Editor::discard_swap(Buffer& buf) {
   buf.recovery_debounce.clear();
-  clear_swap(buf.abs_path.empty() ? absolute_path_for_swap(buf.filename) : buf.abs_path);
+  if (!buf.dirty || buf.filename.empty() || buf.owned_swap_saved_at_ns == 0) {
+    return;
+  }
+  const std::string abs =
+      buf.abs_path.empty() ? absolute_path_for_swap(buf.filename) : buf.abs_path;
+  if (auto swp = read_swap(abs); swp && swp->saved_at_ns == buf.owned_swap_saved_at_ns) {
+    clear_swap(abs);
+  }
+  buf.owned_swap_saved_at_ns = 0;
 }
 
 void Editor::poll_recovery() {
@@ -1171,14 +1214,17 @@ void Editor::poll_recovery() {
     if (!buf.recovery_debounce.poll()) {
       continue;
     }
-    if (buf.filename.empty() || !buf.dirty) {
+    write_buffer_swap(buf);
+  }
+}
+
+void Editor::flush_recovery() {
+  for (Buffer& buf : buffers_) {
+    if (!buf.recovery_debounce.armed()) {
       continue;
     }
-    if (buf.abs_path.empty()) {
-      buf.abs_path = absolute_path_for_swap(buf.filename);
-      buf.disk_baseline = baseline_for_path(buf.abs_path);
-    }
-    write_swap_atomic(buf.abs_path, buf.content.to_string(), buf.disk_baseline);
+    buf.recovery_debounce.clear();
+    write_buffer_swap(buf);
   }
 }
 

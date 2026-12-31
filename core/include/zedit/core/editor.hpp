@@ -428,6 +428,8 @@ class Editor {
   void accept_recovery();
   void discard_recovery();
   void poll_recovery();
+  // Immediately writes swaps for any dirty named buffers with an armed debounce.
+  void flush_recovery();
 
 
   // Options (set via a config script's zedit.set_option(), or the :lua
@@ -484,8 +486,12 @@ class Editor {
     uint64_t git_diff_revision = 0;
     // Absolute path used as the swap key (weakly_canonical when possible).
     std::string abs_path;
-    // On-disk file identity at last successful load/save.
+    // On-disk file identity and content hash at last successful load/save.
     Baseline disk_baseline;
+    std::string disk_content_hash;
+    // saved_at_ns of the swap file this buffer wrote (or accepted recovery from),
+    // so :q!/:bd! only delete a swap that belongs to this buffer.
+    int64_t owned_swap_saved_at_ns = 0;
     RecoveryDebouncer recovery_debounce;
   };
 
@@ -561,6 +567,7 @@ class Editor {
   bool changed_on_disk() const;
   void finish_save();
   void replace_buffer_text(std::string_view text);
+  static void write_buffer_swap(Buffer& buf);
   static void discard_swap(Buffer& buf);
 };
 
