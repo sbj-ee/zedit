@@ -54,6 +54,10 @@ add_executable(zedit_tests
   frontend/test_theme.cpp
   frontend/test_status_line.cpp
   frontend/test_dialog.cpp
+  frontend/test_dialog_directory.cpp
+  ${CMAKE_SOURCE_DIR}/frontend_imgui/src/dialog_directory.cpp
+  frontend/test_window_title.cpp
+  ${CMAKE_SOURCE_DIR}/frontend_imgui/src/window_title.cpp
   core/test_fuzzy_match.cpp
   core/test_git_diff.cpp
   core/test_gedit_style.cpp

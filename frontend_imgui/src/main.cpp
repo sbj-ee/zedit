@@ -240,6 +240,7 @@ int main(int argc, char** argv) {
   zedit::frontend::UpdateUi update_ui(update_config, zedit::core::UpdateState::default_path());
   update_ui.start_startup_check();
 
+  std::string last_window_title = "zedit";
   while (!glfwWindowShouldClose(window)) {
     glfwPollEvents();
     // The close button and Cmd-Q (GLFW turns both into a close request) must
@@ -264,6 +265,16 @@ int main(int argc, char** argv) {
     }
     if (app.should_close()) {
       glfwSetWindowShouldClose(window, GLFW_TRUE);
+    }
+
+    // Keep the title bar in step with the current buffer, its unsaved
+    // state and the app version; only call GLFW when it actually changed.
+    {
+      std::string title = app.window_title();
+      if (title != last_window_title) {
+        glfwSetWindowTitle(window, title.c_str());
+        last_window_title = std::move(title);
+      }
     }
 
     ImGui::Render();

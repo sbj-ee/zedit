@@ -1,5 +1,6 @@
 #include "file_dialog.hpp"
 #include "dialog.hpp"
+#include "dialog_directory.hpp"
 
 #include <imgui.h>
 
@@ -161,23 +162,25 @@ fs::path home_directory() {
   return fs::current_path();
 }
 
-// Resolves the directory a popup should start browsing from: an existing
-// file's parent directory (canonicalized, so ".." navigation and display
-// are consistent), falling back to $HOME for an unnamed buffer or if
-// canonicalization fails (e.g. the parent no longer exists).
-fs::path starting_directory(const std::string& filename) {
-  fs::path start = filename.empty() ? home_directory() : fs::path(filename).parent_path();
-  if (start.empty()) {
-    start = home_directory();
-  }
-  std::error_code ec;
-  fs::path canonical = fs::canonical(start, ec);
-  return ec ? home_directory() : canonical;
+// Resolves the directory a popup should start browsing from. Records any
+// newly opened buffer first, then applies choose_dialog_directory(): the
+// current buffer's directory if it has a path whose directory still
+// exists, else the directory of the last file opened this session, else
+// $HOME. Before 1.13.2 an unnamed buffer (for example after closing the
+// file that was opened) always went back to $HOME.
+fs::path starting_directory(Editor& ed) {
+  DialogDirectoryMemory& memory = dialog_directory_memory();
+  memory.observe(ed);
+  return fs::path(choose_dialog_directory(ed.filename(), memory.last_opened_dir(),
+                                         home_directory().string()));
 }
 
 }  // namespace
 
 void render_open_file_popup(Editor& ed) {
+  // Keep the session's last-opened directory current even while
+  // this popup is closed.
+  dialog_directory_memory().observe(ed);
   static fs::path current_dir;
   static std::array<char, 1024> path_buf{};
   static bool initialized = false;
@@ -195,7 +198,7 @@ void render_open_file_popup(Editor& ed) {
 
   bool just_opened = !initialized;
   if (!initialized) {
-    current_dir = starting_directory(ed.filename());
+    current_dir = starting_directory(ed);
     path_buf[0] = '\0';
     error_message.clear();
     initialized = true;
@@ -259,6 +262,9 @@ void render_open_file_popup(Editor& ed) {
 }
 
 void render_save_as_popup(Editor& ed) {
+  // Keep the session's last-opened directory current even while
+  // this popup is closed.
+  dialog_directory_memory().observe(ed);
   static fs::path current_dir;
   static std::array<char, 512> filename_buf{};
   static bool initialized = false;
@@ -273,7 +279,7 @@ void render_save_as_popup(Editor& ed) {
 
   bool just_opened = !initialized;
   if (!initialized) {
-    current_dir = starting_directory(ed.filename());
+    current_dir = starting_directory(ed);
     std::string base =
         ed.filename().empty() ? std::string() : fs::path(ed.filename()).filename().string();
     std::snprintf(filename_buf.data(), filename_buf.size(), "%s", base.c_str());
@@ -331,6 +337,9 @@ void render_save_as_popup(Editor& ed) {
 }
 
 void render_compare_with_popup(Editor& ed) {
+  // Keep the session's last-opened directory current even while
+  // this popup is closed.
+  dialog_directory_memory().observe(ed);
   static fs::path current_dir;
   static std::array<char, 1024> path_buf{};
   static bool initialized = false;
@@ -345,7 +354,7 @@ void render_compare_with_popup(Editor& ed) {
 
   bool just_opened = !initialized;
   if (!initialized) {
-    current_dir = starting_directory(ed.filename());
+    current_dir = starting_directory(ed);
     path_buf[0] = '\0';
     error_message.clear();
     initialized = true;

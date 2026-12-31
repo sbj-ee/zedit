@@ -2,6 +2,12 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.13.2 — 2026-12-31
+
+### Changed
+- The Open and Save As dialogs remember where you were working. Each starts in the current buffer's directory when the buffer has a file whose directory still exists; otherwise in the directory of the last file opened this session (from the Open dialog, a recent file, `:e`, Save As, or the command line); otherwise in `$HOME`, as before. A directory that no longer exists is skipped. Before, closing a file and opening the dialog again went back to `$HOME`. Save As still pre-fills the current file name. The memory lasts only for the session and is never saved. Compare With follows the same rule.
+- The window title now shows the app version and the current file, for example `zedit 1.13.2 — notes.txt`, with ` [+]` while the buffer has unsaved changes. An unnamed buffer shows `[No Name]`. The version comes from the build's project version.
+
 ## 1.13.1 — 2026-12-31
 
 ### Fixed (data loss)

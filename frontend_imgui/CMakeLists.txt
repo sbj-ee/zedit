@@ -59,6 +59,8 @@ add_executable(zedit
   src/menu_bar.cpp
   src/command_palette.cpp
   src/file_dialog.cpp
+  src/dialog_directory.cpp
+  src/window_title.cpp
   src/file_finder.cpp
   src/find_replace_dialog.cpp
   src/recent_files.cpp
