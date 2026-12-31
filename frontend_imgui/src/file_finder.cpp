@@ -13,6 +13,7 @@
 #include <system_error>
 #include <vector>
 
+#include "zedit/core/file_io.hpp"
 #include "zedit/core/fuzzy_match.hpp"
 
 namespace zedit::frontend {
@@ -281,7 +282,13 @@ void render_fuzzy_picker(Editor& ed, const char* popup_name, FinderState& state,
 void render_find_file_popup(Editor& ed) {
   static FinderState state;
   render_fuzzy_picker(ed, "Find File", state,
-                       [](Editor& editor, const std::string& path) { editor.open_buffer(path); });
+                       [](Editor& editor, const std::string& path) {
+                         try {
+                           editor.open_buffer(path);
+                         } catch (const zedit::core::FileIoError& e) {
+                           editor.report_error(e.what());
+                         }
+                       });
 }
 
 }  // namespace zedit::frontend

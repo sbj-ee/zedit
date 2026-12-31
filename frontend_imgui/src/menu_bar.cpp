@@ -24,7 +24,6 @@ namespace zedit::frontend {
 
 using zedit::core::Editor;
 using zedit::core::FileIoError;
-using zedit::core::FileTooLargeError;
 using zedit::core::Key;
 using zedit::core::KeyEvent;
 using zedit::core::Mode;
@@ -187,10 +186,8 @@ void render_menu_bar(Editor& ed, ImTextureID icon_texture, bool& word_wrap,
             if (ImGui::MenuItem(path.c_str())) {
               try {
                 ed.open_buffer(path);
-              } catch (const FileTooLargeError&) {
-                // No error-display surface on a plain menu item -- the
-                // status line/last_error() path (used by :e) isn't
-                // reachable from here, so this just silently declines.
+              } catch (const FileIoError& e) {
+                ed.report_error(e.what());
               }
             }
           }

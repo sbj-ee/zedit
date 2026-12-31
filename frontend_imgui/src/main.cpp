@@ -125,19 +125,18 @@ bool make_editor(const zedit::frontend::CliArgs& cli, zedit::core::Editor& out) 
   try {
     out = zedit::core::Editor::open_file(cli.file_a);
     return true;
-  } catch (const zedit::core::FileTooLargeError& e) {
-    // Deliberately does NOT set_filename(cli.file_a) here, unlike the
-    // FileIoError case below -- attaching the huge file's name to this
-    // empty buffer would let a later save silently overwrite it.
+  } catch (const zedit::core::FileUnreadableError& e) {
+    // Deliberately does NOT use the file's name here, unlike the new-file
+    // case below -- attaching it to this empty buffer would let a later
+    // save silently replace the file that couldn't be read.
     std::fprintf(stderr, "zedit: %s (starting with an empty, unnamed buffer)\n", e.what());
     out = zedit::core::Editor();
+    out.report_error(e.what());  // stderr is invisible when launched from a desktop
     return true;
   } catch (const zedit::core::FileIoError& e) {
     std::fprintf(stderr, "zedit: %s (starting with an empty buffer)\n",
                  e.what());
-    zedit::core::Editor ed;
-    ed.set_filename(cli.file_a);
-    out = std::move(ed);
+    out = zedit::core::Editor::new_file(cli.file_a);
     return true;
   }
 }

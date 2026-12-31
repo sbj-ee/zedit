@@ -14,6 +14,8 @@ struct Baseline {
   int64_t mtime_ns = 0;   // 0 if unknown
   uint64_t size = 0;
   uint64_t inode = 0;     // 0 if unavailable
+
+  bool operator==(const Baseline&) const = default;
 };
 
 // Parsed v1 swap payload (see docs/crash-recovery.md).
@@ -30,6 +32,7 @@ struct SwapPayload {
 struct RecoveryOffer {
   std::string path;
   std::string content;
+  int64_t saved_at_ns = 0;
 };
 
 // Linux: $XDG_CACHE_HOME/zedit/swap or ~/.cache/zedit/swap
@@ -47,7 +50,7 @@ Baseline baseline_for_path(const std::string& path);
 
 // Atomic write: *.swp.tmp then rename. Returns false on size refusal / I/O failure.
 bool write_swap_atomic(const std::string& abs_path, std::string_view content,
-                       const Baseline& baseline);
+                       const Baseline& baseline, int64_t* saved_at_ns_out = nullptr);
 
 // Returns nullopt if missing, corrupt, truncated, or over kMaxFileSizeBytes
 // (corrupt/truncated files are deleted).

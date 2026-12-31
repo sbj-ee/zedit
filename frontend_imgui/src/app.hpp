@@ -62,6 +62,7 @@ class App {
   bool quit_save_as_requested_ = false;
 
   void render_quit_prompt();
+  void render_save_conflict_prompt();
 };
 
 }  // namespace zedit::frontend
