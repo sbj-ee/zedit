@@ -168,6 +168,22 @@ int main(int argc, char** argv) {
   // invalid invocation (e.g. `ze -d` with missing/binary files) exits
   // cleanly with an error instead of flashing a blank window.
   zedit::frontend::CliArgs cli = zedit::frontend::parse_cli_args(argc, argv);
+  // --version and --help print and exit before any editor, buffer, swap
+  // file or window exists.
+  if (cli.action == zedit::frontend::CliAction::ShowVersion) {
+    std::printf("zedit %s\n", zedit::core::version_string());
+    return 0;
+  }
+  if (cli.action == zedit::frontend::CliAction::ShowHelp) {
+    std::fwrite(zedit::frontend::kCliUsage.data(), 1, zedit::frontend::kCliUsage.size(), stdout);
+    return 0;
+  }
+  if (!cli.error.empty() && cli.error.rfind("unknown option:", 0) == 0) {
+    std::fprintf(stderr, "zedit: %s\n%.*s", cli.error.c_str(),
+                 static_cast<int>(zedit::frontend::kCliUsage.size()),
+                 zedit::frontend::kCliUsage.data());
+    return 2;
+  }
   zedit::core::Editor editor;
   if (!make_editor(cli, editor)) {
     return 1;
@@ -240,6 +256,7 @@ int main(int argc, char** argv) {
   zedit::frontend::UpdateUi update_ui(update_config, zedit::core::UpdateState::default_path());
   update_ui.start_startup_check();
 
+  std::string last_window_title = "zedit";
   while (!glfwWindowShouldClose(window)) {
     glfwPollEvents();
     // The close button and Cmd-Q (GLFW turns both into a close request) must
@@ -264,6 +281,16 @@ int main(int argc, char** argv) {
     }
     if (app.should_close()) {
       glfwSetWindowShouldClose(window, GLFW_TRUE);
+    }
+
+    // Keep the title bar in step with the current buffer, its unsaved
+    // state and the app version; only call GLFW when it actually changed.
+    {
+      std::string title = app.window_title();
+      if (title != last_window_title) {
+        glfwSetWindowTitle(window, title.c_str());
+        last_window_title = std::move(title);
+      }
     }
 
     ImGui::Render();

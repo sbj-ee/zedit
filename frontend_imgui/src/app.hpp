@@ -32,6 +32,9 @@ class App {
   void render_frame(ImGuiIO& io, UpdateUi& update_ui);
   // The current file's name, for reopening it after an update restart.
   const std::string& current_filename() const { return editor_.filename(); }
+  // The OS window title for the current buffer: "zedit <version> — <file
+  // name>", plus " [+]" while it has unsaved changes (see window_title.hpp).
+  std::string window_title() const;
   bool should_close() const { return editor_.should_quit(); }
   // The window close button and Cmd-Q: quits at once if every buffer is
   // clean, otherwise opens the "Unsaved changes" prompt.

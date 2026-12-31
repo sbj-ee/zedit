@@ -1,5 +1,8 @@
 #include "app.hpp"
 
+#include "window_title.hpp"
+#include "zedit/core/version.hpp"
+
 #include <imgui.h>
 
 #include <optional>
@@ -412,6 +415,10 @@ void App::render_save_conflict_prompt() {
     ImGui::CloseCurrentPopup();
   }
   ImGui::EndPopup();
+}
+
+std::string App::window_title() const {
+  return format_window_title(zedit::core::version_string(), editor_.filename(), editor_.dirty());
 }
 
 }  // namespace zedit::frontend
