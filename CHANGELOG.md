@@ -2,7 +2,7 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
-## 1.13.1 (unreleased)
+## 1.13.1 — 2026-12-31
 
 ### Fixed (data loss)
 - Saving no longer silently overwrites a file that another program changed after zedit opened it. `:w`, Ctrl-S and File > Save stop and ask: Overwrite, Reload or Cancel. `:w!`, `:wq!` and `:x!` overwrite without asking. A file that was only touched, or already matches the buffer, saves as usual.
