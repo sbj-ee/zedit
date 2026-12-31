@@ -17,9 +17,9 @@ namespace zedit::core {
 
 namespace {
 
-std::string unsaved_buffer_error(const Editor& ed, size_t index) {
+std::string unsaved_buffer_error(const Editor& ed, size_t index, const char* code = "E162") {
   const std::string& name = ed.buffer_filename(index);
-  return "E162: No write since last change for buffer \"" +
+  return std::string(code) + ": No write since last change for buffer \"" +
          (name.empty() ? std::string("[No Name]") : name) + "\" (add ! to override)";
 }
 
@@ -52,6 +52,7 @@ KeyResult ModeStateMachine::handle_key(KeyEvent ev, Editor& ed) {
   if (ev.key == Key::CtrlS) {
     // Global save shortcut -- works from any mode (including mid-typing
     // in Insert, like every other GUI editor's Ctrl-S) without leaving it.
+    last_error_.clear();  // don't leave an earlier failure up after a good save
     try {
       ed.save();
     } catch (const FileIoError& e) {
@@ -956,8 +957,9 @@ KeyResult ModeStateMachine::handle_command_line(KeyEvent ev, Editor& ed) {
 
   switch (cmd.kind) {
     case ExCommandKind::Write:
+    case ExCommandKind::ForceWrite:
       try {
-        ed.save();
+        ed.save(/*force=*/cmd.kind == ExCommandKind::ForceWrite);
       } catch (const FileIoError& e) {
         last_error_ = e.what();
       }
@@ -972,11 +974,12 @@ KeyResult ModeStateMachine::handle_command_line(KeyEvent ev, Editor& ed) {
       }
       break;
     case ExCommandKind::ForceQuit:
-      ed.request_quit();
+      ed.discard_all_and_quit();
       break;
     case ExCommandKind::WriteQuit:
+    case ExCommandKind::ForceWriteQuit:
       try {
-        ed.save();
+        ed.save(/*force=*/cmd.kind == ExCommandKind::ForceWriteQuit);
         // Saving this buffer says nothing about the others.
         if (auto dirty = ed.first_dirty_buffer()) {
           last_error_ = unsaved_buffer_error(ed, *dirty);
@@ -993,7 +996,7 @@ KeyResult ModeStateMachine::handle_command_line(KeyEvent ev, Editor& ed) {
       } else {
         try {
           ed.open_buffer(cmd.argument);
-        } catch (const FileTooLargeError& e) {
+        } catch (const FileIoError& e) {
           last_error_ = e.what();
         }
       }
@@ -1009,7 +1012,11 @@ KeyResult ModeStateMachine::handle_command_line(KeyEvent ev, Editor& ed) {
       // command has nothing further to do at the core layer.
       break;
     case ExCommandKind::CloseBuffer:
-      ed.close_buffer();
+      if (ed.dirty()) {
+        last_error_ = unsaved_buffer_error(ed, ed.current_buffer_index(), "E89");
+      } else {
+        ed.close_buffer();
+      }
       break;
     case ExCommandKind::ForceCloseBuffer:
       ed.discard_buffer();
@@ -1077,8 +1084,11 @@ KeyResult ModeStateMachine::handle_command_line(KeyEvent ev, Editor& ed) {
       ed.clamp_cursor_to_line();
       break;
     }
-    case ExCommandKind::Empty:
     case ExCommandKind::Unknown:
+      // Never silent: an ignored ":w other.txt" looks like a save.
+      last_error_ = "E492: Not an editor command: " + cmd.argument;
+      break;
+    case ExCommandKind::Empty:
       break;
   }
 

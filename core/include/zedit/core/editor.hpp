@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -47,6 +48,8 @@ class Editor {
  public:
   Editor() = default;
   static Editor open_file(const std::string& path);
+  // An empty buffer for a path that doesn't exist yet (`ze newfile.txt`).
+  static Editor new_file(const std::string& path);
 
   KeyResult handle_key(KeyEvent ev) { return mode_sm_.handle_key(ev, *this); }
 
@@ -90,13 +93,26 @@ class Editor {
   // quits at once when every buffer is clean; otherwise it doesn't quit but
   // raises quit_prompt_pending(), which the frontend answers with a
   // Save / Don't Save / Cancel prompt per dirty buffer. request_quit() is the
-  // unconditional form (":q!", "Discard All & Quit", an update restart).
+  // unconditional form (an update restart); discard_all_and_quit() also
+  // deletes the dirty buffers' swaps, so deliberately dropped changes aren't
+  // offered for recovery later (":q!", "Discard All & Quit").
   void ask_quit();
+  void discard_all_and_quit();
   bool quit_prompt_pending() const { return quit_prompt_pending_; }
   void cancel_quit_prompt() { quit_prompt_pending_ = false; }
 
-  void save();
+  // Throws FileChangedOnDiskError, writing nothing, if the file was changed
+  // by something else since it was opened or last saved. That also raises
+  // save_conflict_pending(), which the frontend answers with an Overwrite /
+  // Reload / Cancel prompt. `force` (":w!") overwrites regardless.
+  void save(bool force = false);
+  // Throws FileIoError if another buffer already has `path` open. If it
+  // throws, the buffer keeps its old name.
   void save_as(const std::string& path);
+  bool save_conflict_pending() const { return save_conflict_pending_; }
+  void cancel_save_conflict() { save_conflict_pending_ = false; }
+  // Replaces the buffer with the file's current contents (undoable).
+  void reload_from_disk();
 
   // Cursor motion, clamped per the current mode's valid column range
   // (Normal mode sits on a character; Insert mode may sit one past the
@@ -402,8 +418,13 @@ class Editor {
 
   // Crash-recovery swap (see docs/crash-recovery.md). poll_recovery() flushes
   // debounced autosaves; pending_recovery() is set after open when a swap
-  // offers unsaved text. The frontend owns the Recover/Discard modal.
-  std::optional<RecoveryOffer> pending_recovery() const { return pending_recovery_; }
+  // offers unsaved text. Opening several such files (`ze -d a b`) queues one
+  // offer each, oldest first; accept/discard answer the front one. The
+  // frontend owns the Recover/Discard modal.
+  std::optional<RecoveryOffer> pending_recovery() const {
+    if (pending_recoveries_.empty()) return std::nullopt;
+    return pending_recoveries_.front();
+  }
   void accept_recovery();
   void discard_recovery();
   void poll_recovery();
@@ -493,6 +514,7 @@ class Editor {
   ModeStateMachine mode_sm_;
   bool should_quit_ = false;
   bool quit_prompt_pending_ = false;
+  bool save_conflict_pending_ = false;
   RegisterContent unnamed_register_;
   std::array<RegisterContent, 26> named_registers_;
   ClipboardBridge clipboard_;
@@ -510,7 +532,7 @@ class Editor {
   std::unique_ptr<LspManager> lsp_ = std::make_unique<LspManager>();
   std::optional<std::string> hover_text_;
   int tabstop_ = 4;
-  std::optional<RecoveryOffer> pending_recovery_;
+  std::deque<RecoveryOffer> pending_recoveries_;
 
   Window& cur_window() { return windows_[current_window_]; }
   const Window& cur_window() const { return windows_[current_window_]; }
@@ -534,6 +556,12 @@ class Editor {
   }
   void refresh_abs_path_and_baseline();
   void maybe_queue_recovery();
+  // The open buffer for the file `path` names, however it is spelled.
+  std::optional<size_t> find_buffer(const std::string& path) const;
+  bool changed_on_disk() const;
+  void finish_save();
+  void replace_buffer_text(std::string_view text);
+  static void discard_swap(Buffer& buf);
 };
 
 }  // namespace zedit::core

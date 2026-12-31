@@ -19,6 +19,9 @@ ExCommand parse_ex_command(std::string_view input) {
   if (input == "w") {
     return ExCommand{ExCommandKind::Write};
   }
+  if (input == "w!") {
+    return ExCommand{ExCommandKind::ForceWrite};
+  }
   if (input == "q") {
     return ExCommand{ExCommandKind::Quit};
   }
@@ -27,6 +30,9 @@ ExCommand parse_ex_command(std::string_view input) {
   }
   if (input == "wq" || input == "x") {
     return ExCommand{ExCommandKind::WriteQuit};
+  }
+  if (input == "wq!" || input == "x!") {
+    return ExCommand{ExCommandKind::ForceWriteQuit};
   }
   if (input == "bn") {
     return ExCommand{ExCommandKind::NextBuffer};
@@ -101,7 +107,7 @@ ExCommand parse_ex_command(std::string_view input) {
   if (all_digits) {
     return ExCommand{ExCommandKind::GotoLine, std::string(input)};
   }
-  return ExCommand{ExCommandKind::Unknown};
+  return ExCommand{ExCommandKind::Unknown, std::string(input)};
 }
 
 }  // namespace zedit::core

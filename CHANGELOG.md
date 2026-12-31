@@ -2,6 +2,19 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.13.1 (unreleased)
+
+### Fixed (data loss)
+- Saving no longer silently overwrites a file that another program changed after zedit opened it. `:w`, Ctrl-S and File > Save stop and ask: Overwrite, Reload or Cancel. `:w!`, `:wq!` and `:x!` overwrite without asking. A file that was only touched, or already matches the buffer, saves as usual.
+- Undo after recovering a swap file restored garbage, because the undo history pointed into the replaced buffer's storage. Recovery is now an ordinary, undoable edit.
+- A file that exists but can't be read (no permission, a directory, an I/O error) opened as an empty buffer under its own name, so the next save replaced it with nothing. It is now refused with an error.
+- The same file opened under two spellings (`a.txt`, `./a.txt`, its absolute path, a symlink) got two buffers that saved over each other. It is now one buffer, and Save As refuses a file that is open in another buffer.
+- If Save As fails, the buffer keeps its old name instead of silently pointing later saves at the new one.
+- Unknown `:` commands and `:bd` on a buffer with unsaved changes did nothing and said nothing, so `:w other.txt` looked like a save. Both now report an error.
+- Error messages are shown on the status bar. They were drawn on a second row below the window's bottom edge, mostly out of sight.
+- Changes discarded on purpose (`:q!`, `:bd!`, Don't Save, Discard) are no longer offered for recovery the next time the file is opened.
+- When several opened files have swaps (`ze -d a b`), each is offered for recovery, not just the last. A swap for a file that doesn't exist on disk is now offered from the command line too.
+
 ## 1.13.0 — 2026-12-18
 
 - Two-file side-by-side diff view with alignment fillers and synchronized scrolling:

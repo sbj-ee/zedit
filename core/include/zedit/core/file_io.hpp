@@ -12,15 +12,28 @@ class FileIoError : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
-// A file that exists and is readable, but too big to safely load into an
-// in-memory piece table. Deliberately a *subclass* of FileIoError but
-// callers that treat "can't read this file" as "start a blank new file"
-// (Editor::open_buffer, main.cpp's make_editor -- matching vim's ":e
-// newfile.txt") must catch this one first and handle it separately:
-// silently substituting an empty buffer for a too-large file would still
-// leave the real file's name attached to that empty buffer, so a
-// subsequent save would overwrite the original (huge) file with nothing.
-class FileTooLargeError : public FileIoError {
+// Something exists at the path but its contents can't be loaded (no read
+// permission, a directory, an I/O error, too large). Deliberately a
+// *subclass* of FileIoError, but callers that treat "no such file" as
+// "start a blank new file" (Editor::open_buffer, main.cpp's make_editor --
+// matching vim's ":e newfile.txt") must catch this one first and handle it
+// separately: an empty buffer carrying the real file's name would replace
+// that file with nothing on the next save.
+class FileUnreadableError : public FileIoError {
+ public:
+  using FileIoError::FileIoError;
+};
+
+// A file that is readable, but too big to safely load into an in-memory
+// piece table.
+class FileTooLargeError : public FileUnreadableError {
+ public:
+  using FileUnreadableError::FileUnreadableError;
+};
+
+// Editor::save() declined to overwrite a file that something else changed
+// after it was opened or last saved.
+class FileChangedOnDiskError : public FileIoError {
  public:
   using FileIoError::FileIoError;
 };
@@ -37,6 +50,8 @@ inline constexpr uintmax_t kMaxFileSizeBytes = 256ULL * 1024 * 1024;  // 256 MB
 // without needing to actually create a 256MB+ file on disk.
 void check_file_size_or_throw(uintmax_t size, const std::string& path);
 
+// Throws FileUnreadableError if something exists at `path` but can't be
+// loaded, or a plain FileIoError if nothing exists there.
 std::string read_file(const std::string& path);
 // Saves atomically: writes a temp file beside the target, fsyncs it, then
 // renames it over the target, so a failed write (full disk, I/O error)

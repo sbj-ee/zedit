@@ -14,6 +14,8 @@ struct Baseline {
   int64_t mtime_ns = 0;   // 0 if unknown
   uint64_t size = 0;
   uint64_t inode = 0;     // 0 if unavailable
+
+  bool operator==(const Baseline&) const = default;
 };
 
 // Parsed v1 swap payload (see docs/crash-recovery.md).

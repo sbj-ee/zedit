@@ -189,12 +189,13 @@ void render_status_line(const Editor& ed) {
   if (m.input_active) {
     ImGui::Text("%c%s", m.input_prefix, m.input.c_str());
   } else {
+    // On the bar itself, first: it is one row high, so a second row would be
+    // drawn below the window's edge.
+    if (!ed.last_error().empty()) {
+      ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.5f, 1.0f), "%s", ed.last_error().c_str());
+      ImGui::SameLine(0.0f, 16.0f);
+    }
     ImGui::TextUnformatted(m.info.c_str());
-  }
-
-  if (!ed.last_error().empty()) {
-    ImGui::TextColored(ImVec4(0.9f, 0.35f, 0.35f, 1.0f), "%s",
-                        ed.last_error().c_str());
   }
 }
 

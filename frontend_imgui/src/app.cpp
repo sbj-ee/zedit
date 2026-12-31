@@ -119,6 +119,7 @@ void App::render_frame(ImGuiIO& io, UpdateUi& update_ui) {
   }
 
   render_quit_prompt();
+  render_save_conflict_prompt();
 
   const ImGuiViewport* viewport = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -324,6 +325,11 @@ void App::render_quit_prompt() {
       try {
         editor_.save();
         save_error.clear();
+      } catch (const zedit::core::FileChangedOnDiskError&) {
+        // Hand over to the save-conflict prompt; the user can quit again
+        // once that's settled.
+        editor_.cancel_quit_prompt();
+        ImGui::CloseCurrentPopup();
       } catch (const zedit::core::FileIoError& e) {
         save_error = e.what();
       }
@@ -339,13 +345,70 @@ void App::render_quit_prompt() {
   }
   ImGui::SameLine();
   if (dialog_button("Discard All & Quit", quit_bw)) {
-    editor_.request_quit();
-    editor_.cancel_quit_prompt();
+    editor_.discard_all_and_quit();
     ImGui::CloseCurrentPopup();
   }
   ImGui::SameLine();
   if (dialog_button("Cancel", quit_bw) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
     editor_.cancel_quit_prompt();
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
+}
+
+// Ctrl-S, :w or File > Save on a file something else changed after it was
+// opened: nothing has been written yet, so ask which version to keep.
+void App::render_save_conflict_prompt() {
+  static constexpr const char* kTitle = "File changed on disk";
+  static std::string error;
+
+  if (editor_.save_conflict_pending() &&
+      !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+    error.clear();
+    ImGui::OpenPopup(kTitle);
+  }
+
+  std::string name = editor_.filename();
+  if (auto slash = name.find_last_of("/\\"); slash != std::string::npos) {
+    name = name.substr(slash + 1);
+  }
+  const std::string message = "\"" + name + "\" was changed by another program.";
+  const char* hint = "Overwrite keeps your version; Reload keeps the one on disk (undo brings yours back).";
+  const float bw = dialog_button_shared_width({"Overwrite", "Reload", "Cancel"});
+  const float width = std::max({dialog_button_row_width(3, bw),
+                                ImGui::CalcTextSize(message.c_str()).x,
+                                ImGui::CalcTextSize(hint).x});
+  prepare_dialog_min_width(kTitle, width);
+  if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    return;
+  }
+  ImGui::TextUnformatted(message.c_str());
+  ImGui::TextDisabled("%s", hint);
+  if (!error.empty()) {
+    ImGui::TextColored(ImVec4(0.9f, 0.35f, 0.35f, 1.0f), "%s", error.c_str());
+  }
+  ImGui::Spacing();
+  ensure_dialog_min_width(width);
+
+  const bool overwrite = dialog_button("Overwrite", bw);
+  ImGui::SameLine();
+  const bool reload = dialog_button("Reload", bw);
+  ImGui::SameLine();
+  const bool cancel = dialog_button("Cancel", bw) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+  if (overwrite || reload) {
+    try {
+      if (overwrite) {
+        editor_.save(/*force=*/true);
+      } else {
+        editor_.reload_from_disk();
+      }
+      editor_.report_error("");  // the "changed on disk" message is settled
+      ImGui::CloseCurrentPopup();
+    } catch (const zedit::core::FileIoError& e) {
+      error = e.what();  // stays open
+    }
+  } else if (cancel) {
+    editor_.cancel_save_conflict();
     ImGui::CloseCurrentPopup();
   }
   ImGui::EndPopup();

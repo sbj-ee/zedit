@@ -85,15 +85,17 @@ std::string absolute_path_for_swap(const std::string& path) {
     return {};
   }
   std::error_code ec;
-  std::filesystem::path canonical = std::filesystem::weakly_canonical(path, ec);
+  // absolute() first: weakly_canonical() leaves a relative path relative
+  // when its first component doesn't exist yet (a new file).
+  std::filesystem::path abs = std::filesystem::absolute(path, ec);
+  if (ec) {
+    return path;
+  }
+  std::filesystem::path canonical = std::filesystem::weakly_canonical(abs, ec);
   if (!ec) {
     return canonical.string();
   }
-  std::filesystem::path abs = std::filesystem::absolute(path, ec);
-  if (!ec) {
-    return abs.lexically_normal().string();
-  }
-  return path;
+  return abs.lexically_normal().string();
 }
 
 std::string swap_path_for(const std::string& abs_path) {

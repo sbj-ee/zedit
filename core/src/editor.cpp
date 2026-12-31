@@ -3,6 +3,8 @@
 #include "zedit/core/utf8.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
 #include "zedit/core/file_io.hpp"
@@ -26,9 +28,20 @@ std::string leading_whitespace(std::string_view line) {
 
 Editor Editor::open_file(const std::string& path) {
   Editor ed;
+  // Taken before reading, so a change made while we read counts as one.
+  const Baseline baseline = baseline_for_path(path);
   ed.cur_buffer().content = PieceTable(read_file(path));
   ed.set_filename(path);
   ed.refresh_abs_path_and_baseline();
+  ed.cur_buffer().disk_baseline = baseline;
+  ed.maybe_queue_recovery();
+  return ed;
+}
+
+Editor Editor::new_file(const std::string& path) {
+  Editor ed;
+  ed.set_filename(path);
+  ed.cur_buffer().abs_path = absolute_path_for_swap(path);
   ed.maybe_queue_recovery();
   return ed;
 }
@@ -219,11 +232,42 @@ std::string Editor::leading_whitespace_of_line(size_t line) const {
   return leading_whitespace(buffer().line_text(line));
 }
 
-void Editor::save() {
+bool Editor::changed_on_disk() const {
+  const Buffer& buf = cur_buffer();
+  if (buf.filename.empty() || buf.abs_path.empty()) {
+    return false;  // no baseline was ever taken
+  }
+  const Baseline now = baseline_for_path(buf.filename);
+  if (now == Baseline{} || now == buf.disk_baseline) {
+    return false;  // deleted (saving loses nothing) or untouched
+  }
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(buf.filename, ec)) {
+    return false;  // a device or FIFO has no contents to protect
+  }
+  try {
+    // Only touched, or already holding exactly what we'd write.
+    return read_file(buf.filename) != buf.content.to_string();
+  } catch (const FileIoError&) {
+    return true;
+  }
+}
+
+void Editor::save(bool force) {
   if (filename().empty()) {
     throw FileIoError("no filename set");
   }
+  if (!force && changed_on_disk()) {
+    save_conflict_pending_ = true;
+    throw FileChangedOnDiskError("file changed on disk since it was opened (:w! to overwrite): " +
+                                 filename());
+  }
   write_file(filename(), buffer().to_string());
+  finish_save();
+}
+
+void Editor::finish_save() {
+  save_conflict_pending_ = false;
   cur_buffer().dirty = false;
   cur_buffer().recovery_debounce.clear();
   refresh_abs_path_and_baseline();
@@ -237,16 +281,46 @@ void Editor::save() {
 }
 
 void Editor::save_as(const std::string& path) {
+  if (std::optional<size_t> open = find_buffer(path); open && *open != current_buffer_index()) {
+    throw FileIoError("file is already open in another buffer: " + path);
+  }
   const std::string old_abs = cur_buffer().abs_path.empty()
                                   ? absolute_path_for_swap(filename())
                                   : cur_buffer().abs_path;
+  // Written before the buffer is renamed: if this throws, a later save must
+  // still go to the old file.
+  write_file(path, buffer().to_string());
   set_filename(path);
-  save();
+  finish_save();
   // Path rename / Save As: drop the old key so we don't leave a stale swap.
   const std::string new_abs = cur_buffer().abs_path;
   if (!old_abs.empty() && old_abs != new_abs) {
     clear_swap(old_abs);
   }
+}
+
+// An ordinary edit on the existing PieceTable, never a new one: undo
+// snapshots hold offsets into its storage and would read garbage from
+// another table's.
+void Editor::replace_buffer_text(std::string_view text) {
+  begin_undo_group();
+  buffer().erase(0, buffer().size());
+  buffer().insert(0, text);
+  mark_dirty();
+  const size_t last_line = buffer().line_count() - 1;
+  for (Window& w : windows_) {
+    if (w.buffer_index == current_buffer_index() && w.cursor.line > last_line) {
+      w.cursor = Cursor{last_line, 0};
+    }
+  }
+  clamp_cursor_to_line();
+}
+
+void Editor::reload_from_disk() {
+  const Baseline baseline = baseline_for_path(filename());
+  replace_buffer_text(read_file(filename()));
+  finish_save();  // the buffer now matches the disk, as after a save
+  cur_buffer().disk_baseline = baseline;
 }
 
 void Editor::erase_range(size_t offset, size_t length) {
@@ -432,6 +506,7 @@ void Editor::close_buffer() {
 
 void Editor::discard_buffer() {
   size_t closing = cur_window().buffer_index;
+  discard_swap(buffers_[closing]);
 
   if (buffers_.size() <= 1) {
     buffers_[0] = Buffer{};
@@ -475,22 +550,38 @@ void Editor::discard_buffer() {
   }
 }
 
-void Editor::open_buffer(const std::string& path) {
+std::optional<size_t> Editor::find_buffer(const std::string& path) const {
+  // The canonical path, so "a.txt", "./a.txt", "/full/a.txt" and a symlink
+  // to it are one buffer: two would each save over the other's edits.
+  const std::string abs = absolute_path_for_swap(path);
   for (size_t i = 0; i < buffers_.size(); ++i) {
-    if (buffers_[i].filename == path) {
-      switch_window_to_buffer(i);
-      return;
+    const Buffer& buf = buffers_[i];
+    if (buf.filename == path) {
+      return i;
     }
+    if (!abs.empty() && !buf.filename.empty() &&
+        (buf.abs_path.empty() ? absolute_path_for_swap(buf.filename) : buf.abs_path) == abs) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+void Editor::open_buffer(const std::string& path) {
+  if (std::optional<size_t> open = find_buffer(path)) {
+    switch_window_to_buffer(*open);
+    return;
   }
 
   Buffer buf;
+  const Baseline baseline = baseline_for_path(path);  // before reading, as in open_file()
   try {
     buf.content = PieceTable(read_file(path));
-  } catch (const FileTooLargeError&) {
+  } catch (const FileUnreadableError&) {
     // Propagate to the caller rather than falling through to the "new
     // file" handling below: silently substituting an empty buffer here
     // would still attach the real file's name to it, so a later save
-    // would overwrite the original (huge) file with nothing.
+    // would overwrite the original file with nothing.
     throw;
   } catch (const FileIoError&) {
     // New file: start empty, same as vim's ":e newfile.txt".
@@ -499,6 +590,7 @@ void Editor::open_buffer(const std::string& path) {
   switch_window_to_buffer(buffers_.size() - 1);
   set_filename(path);
   refresh_abs_path_and_baseline();
+  cur_buffer().disk_baseline = baseline;
   maybe_queue_recovery();
 }
 
@@ -520,6 +612,14 @@ void Editor::ask_quit() {
     quit_prompt_pending_ = false;
     request_quit();
   }
+}
+
+void Editor::discard_all_and_quit() {
+  for (Buffer& buf : buffers_) {
+    discard_swap(buf);
+  }
+  quit_prompt_pending_ = false;
+  request_quit();
 }
 
 void Editor::new_buffer() {
@@ -715,25 +815,19 @@ void Editor::diff_with(const std::string& path, const DiffOptions& options) {
 
   // Sniff target before splitting so a binary or too-large file never leaves
   // an unwanted empty split pane behind.
-  bool already_open = false;
-  for (const Buffer& b : buffers_) {
-    if (!path.empty() && b.filename == path) {
-      already_open = true;
-      if (is_binary_content(b.content.to_string())) {
-        mode_sm_.set_error("Cannot compare binary file: " + path);
-        return;
-      }
-      break;
+  if (std::optional<size_t> open = path.empty() ? std::nullopt : find_buffer(path)) {
+    if (is_binary_content(buffers_[*open].content.to_string())) {
+      mode_sm_.set_error("Cannot compare binary file: " + path);
+      return;
     }
-  }
-  if (!already_open && !path.empty()) {
+  } else if (!path.empty()) {
     try {
       std::string raw = read_file(path);
       if (is_binary_content(raw)) {
         mode_sm_.set_error("Cannot compare binary file: " + path);
         return;
       }
-    } catch (const FileTooLargeError& e) {
+    } catch (const FileUnreadableError& e) {
       mode_sm_.set_error(e.what());
       return;
     } catch (const FileIoError&) {
@@ -1023,41 +1117,53 @@ void Editor::maybe_queue_recovery() {
     return;
   }
   if (auto offer = consider_recovery(cur_buffer().abs_path, buffer().to_string())) {
-    pending_recovery_ = std::move(offer);
+    pending_recoveries_.push_back(std::move(*offer));
   }
 }
 
 void Editor::accept_recovery() {
-  if (!pending_recovery_) {
+  if (pending_recoveries_.empty()) {
     return;
   }
-  // Prefer applying to the buffer whose abs_path matches the offer.
-  for (size_t i = 0; i < buffers_.size(); ++i) {
-    if (buffers_[i].abs_path == pending_recovery_->path ||
-        buffers_[i].filename == pending_recovery_->path) {
-      switch_window_to_buffer(i);
-      break;
+  const RecoveryOffer offer = std::move(pending_recoveries_.front());
+  pending_recoveries_.pop_front();
+  std::optional<size_t> index = find_buffer(offer.path);
+  if (!index) {
+    return;  // its buffer was closed; the swap stays for the next open
+  }
+  if (current_buffer_index() != *index) {
+    // Prefer a window already showing it (e.g. the other diff pane) over
+    // changing what the current one shows.
+    auto shows = [&](const Window& w) { return w.buffer_index == *index; };
+    auto win = std::find_if(windows_.begin(), windows_.end(), shows);
+    if (win != windows_.end()) {
+      current_window_ = static_cast<size_t>(win - windows_.begin());
+    } else {
+      switch_window_to_buffer(*index);
     }
   }
-  begin_undo_group();
-  cur_buffer().content = PieceTable(pending_recovery_->content);
-  cur_buffer().dirty = true;
-  cur_buffer().highlighter->set_text(cur_buffer().content.to_string());
-  if (lsp_->running() && is_cpp_filename(cur_buffer().filename)) {
-    lsp_->change_document(cur_buffer().filename, cur_buffer().content.to_string());
-  }
   // Keep swap until a later successful save (second-crash safety).
-  pending_recovery_.reset();
+  replace_buffer_text(offer.content);
   set_cursor(Cursor{});
   clamp_cursor_to_line();
 }
 
 void Editor::discard_recovery() {
-  if (!pending_recovery_) {
+  if (pending_recoveries_.empty()) {
     return;
   }
-  clear_swap(pending_recovery_->path);
-  pending_recovery_.reset();
+  clear_swap(pending_recoveries_.front().path);
+  pending_recoveries_.pop_front();
+}
+
+// The user chose to drop this buffer's changes, so don't offer them back.
+// A clean buffer's swap isn't from these changes: leave it alone.
+void Editor::discard_swap(Buffer& buf) {
+  if (!buf.dirty || buf.filename.empty()) {
+    return;
+  }
+  buf.recovery_debounce.clear();
+  clear_swap(buf.abs_path.empty() ? absolute_path_for_swap(buf.filename) : buf.abs_path);
 }
 
 void Editor::poll_recovery() {
@@ -1070,6 +1176,7 @@ void Editor::poll_recovery() {
     }
     if (buf.abs_path.empty()) {
       buf.abs_path = absolute_path_for_swap(buf.filename);
+      buf.disk_baseline = baseline_for_path(buf.abs_path);
     }
     write_swap_atomic(buf.abs_path, buf.content.to_string(), buf.disk_baseline);
   }

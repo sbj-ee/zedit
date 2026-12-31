@@ -4,15 +4,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <climits>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <random>
-#include <sstream>
-#include <system_error>
 
 namespace zedit::core {
 
@@ -24,29 +22,60 @@ void check_file_size_or_throw(uintmax_t size, const std::string& path) {
   }
 }
 
-std::string read_file(const std::string& path) {
-  std::error_code ec;
-  uintmax_t size = std::filesystem::file_size(path, ec);
-  if (!ec) {
-    check_file_size_or_throw(size, path);
-  }
-  // If file_size() itself failed (nonexistent path, race, ...), fall
-  // through to the ifstream open below, which produces the ordinary
-  // "failed to open" FileIoError -- that path is unaffected by the size
-  // check and keeps its existing "maybe this is a new file" meaning.
-
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    throw FileIoError("failed to open file for reading: " + path);
-  }
-  std::ostringstream contents;
-  contents << file.rdbuf();
-  return contents.str();
-}
-
 namespace {
 
 std::string errno_text(int err) { return std::strerror(err); }
+
+}  // namespace
+
+std::string read_file(const std::string& path) {
+  int fd = -1;
+  do {
+    fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  } while (fd < 0 && errno == EINTR);
+  if (fd < 0) {
+    const int err = errno;
+    const std::string message =
+        "failed to open file for reading: " + path + " (" + errno_text(err) + ")";
+    if (err == ENOENT || err == ENOTDIR) {
+      throw FileIoError(message);  // nothing there: maybe a new file
+    }
+    throw FileUnreadableError(message);
+  }
+  struct Closer {
+    int fd;
+    ~Closer() { ::close(fd); }
+  } closer{fd};
+
+  std::string contents;
+  struct stat st {};
+  if (::fstat(fd, &st) == 0) {
+    if (S_ISDIR(st.st_mode)) {
+      throw FileUnreadableError("is a directory: " + path);
+    }
+    if (S_ISREG(st.st_mode)) {
+      const auto size = static_cast<uintmax_t>(st.st_size);
+      check_file_size_or_throw(size, path);
+      contents.reserve(static_cast<size_t>(size));
+    }
+  }
+
+  std::array<char, 64 * 1024> chunk;
+  while (true) {
+    const ssize_t n = ::read(fd, chunk.data(), chunk.size());
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      throw FileUnreadableError("failed to read file: " + path + " (" + errno_text(errno) + ")");
+    }
+    if (n == 0) break;
+    contents.append(chunk.data(), static_cast<size_t>(n));
+    // Also here: a pipe, a device or a growing file has no size up front.
+    check_file_size_or_throw(contents.size(), path);
+  }
+  return contents;
+}
+
+namespace {
 
 // Writes all of `content` to `fd`, then fsyncs. Returns 0 or an errno.
 int write_all_and_sync(int fd, std::string_view content) {

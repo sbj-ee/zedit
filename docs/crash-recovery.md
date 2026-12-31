@@ -76,8 +76,9 @@ Delete the swap file when:
 2. User chooses **Don’t recover** on the reopen prompt.
 3. After successful recover **and** a later successful save (keep swap while still dirty so a second crash doesn’t lose the recovered text).
 4. Buffer closed while **not** dirty (optional hygiene).
+5. User deliberately discards changes: `:bd!`, `:q!`, "Don't Save", "Discard", "Discard All & Quit".
 
-Do **not** clear merely because the app quit while dirty — that *is* the crash/unclean case we want to recover. Clean quit with dirty buffers: today zedit doesn’t prompt; MVP leaves swap in place (acts as recovery for next open). Later: quit prompt can clear after discard.
+Do **not** clear merely because the app quit while dirty — that *is* the crash/unclean case we want to recover. A deliberate discard is different (item 5).
 
 ## Reopen UX
 
@@ -92,7 +93,11 @@ Hook after `Editor::open_file` / `open_buffer` loads disk contents (and on CLI i
      - **Recover:** replace buffer text with swap content; leave `dirty = true`; keep swap until save.  
      - **Discard:** delete swap; keep disk content; `dirty = false`.
 
-**Prompt UI:** ImGui modal in `frontend_imgui` (zedit has no core confirm dialog today; `:bd` on dirty is silent no-op). Core exposes `std::optional<RecoveryOffer>` / apply+discard APIs; frontend owns the modal.
+**Prompt UI:** ImGui modal in `frontend_imgui` (`:bd` on dirty reports an error). Core exposes `std::optional<RecoveryOffer>` / apply+discard APIs; frontend owns the modal.
+
+Several offers (e.g. `ze -d a b`) queue and are asked one at a time.
+
+Recovering is an ordinary edit on the buffer, so undo returns to the on-disk text.
 
 Defer prompt until the first frame after open so GLFW/ImGui are up (CLI open in `main`).
 
@@ -132,7 +137,6 @@ Defer prompt until the first frame after open so GLFW/ImGui are up (CLI open in 
 - Periodic flush while dirty (e.g. 30s) + config (`swapinterval`, disable)  
 - `flock` / singleton per path  
 - GC old swaps (age / missing path)  
-- Quit dialog: save / discard / cancel (discard clears swap)  
 
 ## Implementation order
 

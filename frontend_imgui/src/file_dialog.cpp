@@ -240,7 +240,7 @@ void render_open_file_popup(Editor& ed) {
     try {
       ed.open_buffer(path_buf.data());
       error_message.clear();
-    } catch (const zedit::core::FileTooLargeError& e) {
+    } catch (const zedit::core::FileIoError& e) {
       // Keep the popup open so the message is actually visible instead
       // of vanishing the instant it appears.
       error_message = e.what();
@@ -382,7 +382,7 @@ void render_compare_with_popup(Editor& ed) {
     try {
       ed.diff_with(path_buf.data());
       error_message.clear();
-    } catch (const zedit::core::FileTooLargeError& e) {
+    } catch (const zedit::core::FileIoError& e) {
       // Keep the popup open so the message is actually visible instead
       // of vanishing the instant it appears.
       error_message = e.what();
