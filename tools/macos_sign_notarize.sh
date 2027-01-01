@@ -291,7 +291,7 @@ extract_app() {
   mkdir -p "$mnt" "$dest"
   local attached=0
   for _ in 1 2 3; do
-    if hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$dmg" < <(yes) >/dev/null; then
+    if hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$dmg" < <(yes 2>/dev/null) >/dev/null; then
       attached=1
       break
     fi
@@ -400,7 +400,7 @@ cmd_dry_run_dmg() {
   mkdir -p "$work"
   extract_app "$dmg" "$work"
   sign_app_inside_out "$work/ze.app" "-"
-  rebuild_dmg_with_app "$dmg" "$work/ze.app"
+  rebuild_dmg_with_app "$dmg" "$work/ze.app" "$build"
   local check="$state_dir/check"
   rm -rf "$check"
   extract_app "$dmg" "$check"
