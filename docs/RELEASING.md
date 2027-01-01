@@ -3,9 +3,11 @@
 1. Make sure `project(zedit VERSION x.y.z ...)` in the top-level `CMakeLists.txt` has the version to
    release, and the `CHANGELOG.md` heading says the release date instead of "unreleased".
    (Every pull request bumps the version and adds its changelog entry; change nothing else.)
-2. Merge to `main`, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+2. Make sure the six Apple Developer ID repository secrets are set (see "Apple Developer ID signing
+   (maintainers)" in `README.md`). Merge to `main`, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. `.github/workflows/release.yml` builds and tests on Linux and macOS, packages
-   `zedit-X.Y.Z-Linux-amd64.deb` and `zedit-X.Y.Z-Darwin.dmg`, writes `SHA256SUMS`,
+   `zedit-X.Y.Z-Linux-amd64.deb` and `zedit-X.Y.Z-Darwin.dmg`, signs the macOS app and DMG with
+   Developer ID, notarizes and staples both, writes `SHA256SUMS`,
    **signs it** with minisign (`SHA256SUMS.minisig`), checks that signature against the public
    key in `core/src/update_signing_key.cpp` at the tagged commit, and creates the GitHub Release.
    Without the signing secrets, or with no public key in the source, the publish job stops

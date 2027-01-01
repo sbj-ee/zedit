@@ -2,6 +2,11 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.13.3 — 2026-12-31
+
+### Changed
+- The macOS DMG and `ze.app` are signed with an Apple Developer ID certificate and notarized by Apple, so new downloads open without removing the quarantine attribute. A release fails instead of publishing if the Apple signing secrets are missing. The minisign signature on `SHA256SUMS` and the in-app updater are unchanged.
+
 ## 1.13.2 — 2026-12-31
 
 ### Changed
