@@ -20,6 +20,9 @@ jobs:
       - name: CMake version, CHANGELOG and README agree
         run: scripts/check-version.sh
 
+      - name: Check that a release fails without Apple signing secrets
+        run: python3 tests/test-macos-sign.py
+
   linux:
     name: Linux (ubuntu)
     runs-on: ubuntu-latest
@@ -142,7 +145,7 @@ jobs:
           brew install cmake ninja
           # OpenGL / Cocoa come with the Xcode CLT on the runner.
           # CPack DragNDrop uses hdiutil (present on macOS runners).
-          # Unsigned .dmg is fine — same Gatekeeper story as published releases.
+          # CI builds an ad-hoc .dmg and needs no Apple signing secrets.
 
       - name: Configure (arm64)
         run: |
@@ -180,12 +183,24 @@ jobs:
           cpack -G DragNDrop
           ls -la *.dmg
 
+      # Exercises the release signing order and DMG rebuild with an ad-hoc
+      # signature. No secrets are used and nothing is notarized.
+      - name: Ad-hoc signing and DMG rebuild dry run
+        run: tools/macos_sign_notarize.sh dry-run-dmg build/zedit-*-Darwin.dmg build
+
       - name: Upload .dmg artifact
         uses: actions/upload-artifact@v4
         with:
           name: zedit-macos-arm64-dmg
           path: build/*.dmg
           if-no-files-found: error
+
+      - name: Clean up the signing dry run
+        if: always()
+        run: |
+          if [[ -f tools/macos_sign_notarize.sh ]]; then
+            tools/macos_sign_notarize.sh cleanup
+          fi
 
   sanitizers:
     name: Linux ASan + UBSan
