@@ -36,6 +36,7 @@ add_library(zedit_core STATIC
   src/update.cpp
   src/update_signing_key.cpp
   src/update_service.cpp
+  src/mac_update.cpp
 )
 
 target_include_directories(zedit_core PUBLIC

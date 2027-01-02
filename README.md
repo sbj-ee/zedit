@@ -110,8 +110,12 @@ and points you at the release page.
   replaced. If you dismiss the prompt or apt fails, the verified package is kept and zedit
   shows the `sudo apt install <path>` command to run yourself. After a successful install zedit
   offers to restart (disabled while a buffer has unsaved changes) and reopens the current file.
-- **macOS (.dmg):** the verified disk image opens; drag `ze.app` to Applications as usual
-  (replacing a running app bundle in place is not attempted).
+- **macOS (.dmg):** the verified disk image is mounted privately, read-only. zedit checks that
+  `ze.app` has its bundle identifier, is the offered version (newer than the installed one), and
+  has a valid code signature. It copies the app next to the installed one, swaps the two, and
+  offers to restart. If the install location isn't writable, zedit is running from a disk image
+  or a translocated copy, or anything goes wrong, the verified disk image opens instead: quit
+  zedit and drag `ze.app` to Applications.
 
 Releases before 1.8.1 are unsigned and cannot be updated in-app: install 1.8.1 or later once
 by hand (`docs/RELEASING.md` shows how to verify it with `minisign`), and updates after that are
@@ -161,7 +165,7 @@ CI does) and `wl-paste`.
 ## Version bumps
 
 **One place only:** the `VERSION` argument of `project()` in the top-level
-`CMakeLists.txt` (currently `1.13.3`). Configure regenerates
+`CMakeLists.txt` (currently `1.13.4`). Configure regenerates
 `version.hpp` for the About dialog / update checker; CPack and the macOS
 bundle already read `PROJECT_VERSION`. Do not hand-edit a version header.
 

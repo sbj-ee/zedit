@@ -56,12 +56,14 @@ struct ProcessOutput {
 // collecting its output. `tick` runs about every 100 ms; setting `cancel`
 // terminates the process.
 ProcessOutput run_process(const std::vector<std::string>& argv, const std::string& cwd,
-                          const std::atomic<bool>& cancel, const std::function<void()>& tick) {
+                          const std::atomic<bool>& cancel, const std::function<void()>& tick,
+                          const std::string& stdin_file = {}) {
   ProcessOutput result;
   if (argv.empty()) return result;
   // Everything the child needs is prepared before fork(): between fork() and
   // exec() a child of a multi-threaded process may only call
   // async-signal-safe functions (no allocation).
+  const char* input_file = stdin_file.empty() ? "/dev/null" : stdin_file.c_str();
   std::vector<char*> args;
   for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
   args.push_back(nullptr);
@@ -89,7 +91,7 @@ ProcessOutput run_process(const std::vector<std::string>& argv, const std::strin
     sigset_t none;
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, nullptr);
-    int devnull = open("/dev/null", O_RDONLY);
+    int devnull = open(input_file, O_RDONLY);
     if (devnull >= 0) {
       dup2(devnull, STDIN_FILENO);
       close(devnull);
@@ -510,11 +512,65 @@ class Job {
   static std::string manual_hint(const std::string& package_path) {
 #if defined(__APPLE__)
     return "\n\nThe verified package is at:\n" + package_path +
-           "\n\nOpen the .dmg and drag zedit.app to Applications.";
+           "\n\nOpen the .dmg and drag ze.app to Applications.";
 #else
     return "\n\nThe verified package is at:\n" + package_path +
            "\n\nInstall it with:\nsudo apt install " + package_path;
 #endif
+  }
+
+  UpdateInstallResult install_mac(UpdateInstallResult& result, const std::string& staged,
+                                  const fs::path& stage_dir, const std::string& package_path,
+                                  const fs::path& dir, const ReleaseInfo& release) {
+    std::error_code ec;
+    const UpdateConfig& c = cfg();
+    set_stage(UpdateStage::Installing);
+    std::atomic<bool> never{false};  // installing is never interrupted
+    mac::Runner run = c.mac_runner;
+    if (!run) {
+      run = [&never](const mac::Argv& argv, const std::string& input) {
+        ProcessOutput p = run_process(argv, "", never, nullptr, input);
+        mac::CommandResult out;
+        out.started = p.started;
+        out.exit_code = p.signaled ? -1 : p.exit_code;
+        out.output = std::move(p.output);
+        return out;
+      };
+    }
+    mac::Request req;
+    req.dmg = staged;
+    req.executable = c.mac_executable.empty() ? mac::current_executable() : c.mac_executable;
+    req.expected_version = release.version.to_string();
+    req.current_version = c.current_version;
+    req.temp_root = c.temp_root;
+    mac::Result m = mac::install(req, run);
+    if (m.installed) {
+      fs::remove_all(stage_dir, ec);
+      fs::remove_all(dir, ec);
+      result.outcome = UpdateInstallResult::Outcome::Installed;
+      result.installed_binary = m.executable;
+      result.message = "zedit " + release.tag + " was installed.";
+      return result;
+    }
+
+    // Fallback: open the verified .dmg so the user can drag ze.app to Applications.
+    std::string why = "zedit couldn't replace itself: " + m.error;
+    if (m.error.empty() || m.error.back() != '.') why += '.';
+    if (m.error.find("Couldn't replace") != std::string::npos) {
+      why += " If macOS blocked it, allow zedit in System Settings > Privacy & Security > App Management.";
+    }
+    ProcessOutput out = run_process({c.open_command, staged}, "", never, nullptr);
+    if (!out.started || out.exit_code != 0) {
+      fs::remove_all(stage_dir, ec);
+      return fail_keep(result, package_path,
+                       why + "\n\nCouldn't open the disk image.", dir);
+    }
+    // The disk image is mounted from the staged copy, so it stays.
+    fs::remove_all(dir, ec);
+    result.outcome = UpdateInstallResult::Outcome::DiskImageOpened;
+    result.message = "zedit " + release.tag + " was downloaded and verified.\n\n" + why +
+                     "\n\nThe disk image is open: drag ze.app to Applications, then quit and reopen zedit.";
+    return result;
   }
 
   UpdateInstallResult install_package(UpdateInstallResult& result, const std::string& staged,
@@ -526,25 +582,13 @@ class Job {
     if (!c.installer_override.empty()) {
       command = c.installer_override;
       command.push_back(staged);
+#if !defined(__APPLE__)
+    } else if (c.mac_runner) {  // tests: the macOS path, with stand-in commands
+      return install_mac(result, staged, stage_dir, package_path, dir, release);
+#endif
     } else {
 #if defined(__APPLE__)
-      // macOS: open the verified .dmg so the user can drag zedit.app to
-      // Applications. Replacing a signed app bundle in place is out of scope.
-      set_stage(UpdateStage::Installing);
-      std::atomic<bool> never{false};
-      ProcessOutput out = run_process({c.open_command, staged}, "", never, nullptr);
-      if (!out.started || out.exit_code != 0) {
-        fs::remove_all(stage_dir, ec);
-        return fail_keep(result, package_path,
-                         "Couldn't open the disk image.", dir);
-      }
-      // The disk image is mounted from the staged copy, so it stays.
-      fs::remove_all(dir, ec);
-      result.outcome = UpdateInstallResult::Outcome::DiskImageOpened;
-      result.message = "zedit " + release.tag +
-                       " was downloaded and verified. The disk image is open: drag zedit.app to "
-                       "Applications, then quit and reopen zedit.";
-      return result;
+      return install_mac(result, staged, stage_dir, package_path, dir, release);
 #else
       // Only replace a packaged install; a build-tree or /usr/local binary
       // wouldn't be the one apt updates.
@@ -603,6 +647,14 @@ UpdateService::UpdateService(UpdateConfig config) : shared_(std::make_shared<Sha
 
 UpdateService::~UpdateService() {
   const UpdateStage stage = shared_->stage.load();
+#if defined(__APPLE__)
+  if (stage == UpdateStage::Installing && shared_->config.installer_override.empty()) {
+    // The macOS installer runs in this process: let it finish and detach the
+    // disk image before exiting.
+    if (thread_.joinable()) thread_.join();
+    return;
+  }
+#endif
   if (stage == UpdateStage::Installing) {
     // Never wait on (or interrupt) the installer: apt keeps running as its own
     // process, and the worker owns what it needs through shared_.

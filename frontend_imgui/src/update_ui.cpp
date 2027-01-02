@@ -100,11 +100,10 @@ void UpdateUi::poll() {
     switch (install->outcome) {
       case Outcome::Installed:
 #if defined(__APPLE__)
-        show_message("Update installed", install->message);
-#else
+        restart_binary_ = install->installed_binary;
+#endif
         phase_ = Phase::Restart;
         open_popup_ = true;
-#endif
         break;
       case Outcome::DiskImageOpened:
         show_message("Update downloaded", install->message);
@@ -197,7 +196,8 @@ void UpdateUi::render_modals(const zedit::core::Editor& ed) {
                            "release page yourself.");
       } else {
 #if defined(__APPLE__)
-        ImGui::TextUnformatted("The download is verified, then the disk image opens so you can "
+        ImGui::TextUnformatted("The download is verified (signature and SHA-256), then zedit "
+                               "replaces this app. If it can't, the disk image opens so you can "
                                "drag zedit to Applications.");
 #else
         ImGui::TextUnformatted("The download is verified (signature and SHA-256) before anything "
