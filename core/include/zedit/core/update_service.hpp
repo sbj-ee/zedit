@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "zedit/core/mac_update.hpp"
 #include "zedit/core/update.hpp"
 
 namespace zedit::core {
@@ -31,7 +32,12 @@ struct UpdateConfig {
   std::string installed_binary = "/usr/bin/ze";
   std::string pkexec = "/usr/bin/pkexec";
   std::string apt = "/usr/bin/apt";
-  // macOS: opens the verified .dmg.
+  // macOS: the running executable; empty = find it with _NSGetExecutablePath.
+  std::string mac_executable;
+  // Tests: stand-in for the macOS commands. On Linux, setting it makes the
+  // service take the macOS path for that test.
+  mac::Runner mac_runner;
+  // macOS: opens the verified .dmg for a manual install.
   std::string open_command = "/usr/bin/open";
   // Tests: run this program (the staged package's absolute path is appended)
   // instead of `pkexec apt install -y`; also skips the installed-binary check.
@@ -53,7 +59,7 @@ struct UpdateCheckResult {
 
 struct UpdateInstallResult {
   enum class Outcome {
-    Installed,       // Linux: apt installed the package
+    Installed,       // the new version is installed in place
     DiskImageOpened,  // macOS: the verified .dmg is open for drag-to-Applications
     Failed,          // nothing installed; message says why
     Cancelled,       // the user cancelled the download
@@ -64,6 +70,8 @@ struct UpdateInstallResult {
   // manual install. Empty otherwise.
   std::string kept_package;
   std::string tag;  // the release this was about
+  // macOS: the replaced app's executable, for Restart Now.
+  std::string installed_binary;
 };
 
 struct UpdateProgress {

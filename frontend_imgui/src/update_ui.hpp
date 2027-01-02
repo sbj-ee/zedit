@@ -46,7 +46,12 @@ class UpdateUi {
   // After the install: the user chose "Restart now". main() re-executes the
   // installed binary once the window is closed.
   bool restart_requested() const { return restart_requested_; }
-  const std::string& restart_binary() const { return service_.config().installed_binary; }
+  const std::string& restart_binary() const {
+#if defined(__APPLE__)
+    if (!restart_binary_.empty()) return restart_binary_;
+#endif
+    return service_.config().installed_binary;
+  }
 
  private:
   void show_message(std::string title, std::string text);
@@ -67,6 +72,9 @@ class UpdateUi {
   std::string message_release_url_;  // "Release Page" button in a message, when set
   std::string installed_tag_;
   bool restart_requested_ = false;
+#if defined(__APPLE__)
+  std::string restart_binary_;
+#endif
 };
 
 }  // namespace zedit::frontend

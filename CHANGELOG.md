@@ -2,6 +2,11 @@
 
 zedit had no changelog before 1.8.0; earlier history is in the git log and the GitHub releases.
 
+## 1.13.4 (unreleased)
+
+### Changed
+- On macOS, the in-app updater now installs the verified update in place of the current app and offers to restart. If the install location isn't writable, the app is running from a disk image or a translocated copy, or the in-place update fails, zedit opens the verified disk image for a manual drag to Applications. Linux updates are unchanged.
+
 ## 1.13.3 — 2026-12-31
 
 ### Changed

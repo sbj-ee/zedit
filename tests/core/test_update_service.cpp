@@ -618,14 +618,9 @@ TEST_CASE("ui: a manual check offers the update, Install runs it and then offers
 
   ui.accept_offer();
   REQUIRE(ui.phase() == Phase::Progress);
-#ifdef __APPLE__
-  REQUIRE(frames_until(g, ui, ed, [&] { return ui.phase() != Phase::Progress; }));
-  REQUIRE(ui.phase() == Phase::Message);  // the macOS install ends in a message, no restart
-#else
   REQUIRE(frames_until(g, ui, ed, [&] { return ui.phase() == Phase::Restart; }));
   REQUIRE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
   REQUIRE_FALSE(ui.restart_requested());  // only the button asks for it
-#endif
   REQUIRE(f.installer_ran());
 }
 
