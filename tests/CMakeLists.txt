@@ -45,6 +45,7 @@ add_executable(zedit_tests
   core/test_minisign.cpp
   core/test_update.cpp
   core/test_update_service.cpp
+  core/test_mac_update.cpp
   ${CMAKE_SOURCE_DIR}/frontend_imgui/src/update_ui.cpp
   ${CMAKE_SOURCE_DIR}/frontend_imgui/src/open_url.cpp
   frontend/test_hit_test.cpp

@@ -4,6 +4,11 @@
 // install: nothing is ever installed on the machine running the tests.
 #include <catch2/catch_test_macros.hpp>
 
+#include <sys/wait.h>
+
+#include <cerrno>
+#include <nlohmann/json.hpp>
+
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -703,3 +708,189 @@ TEST_CASE("ui: up to date and errors are reported; the startup check is quiet",
     REQUIRE(f.server.count("/latest") == 1);
   }
 }
+
+// --- macOS in-place update through the service: verification, install, fallback.
+namespace {
+
+struct MacServiceFixture {
+  Fixture f;
+  fs::path apps, app, source, opened;
+  std::string identifier = mac::kBundleId;
+  int attaches = 0;
+
+  MacServiceFixture() {
+    apps = f.root / "Applications";
+    app = apps / "ze.app";
+    source = f.root / "new" / "ze.app";
+    opened = f.root / "opened";
+    add_app(app, "1.7.4", mac::kBundleId);
+    add_app(source, "1.8.0", mac::kBundleId);
+  }
+
+  static void add_app(const fs::path& p, const std::string& version, const std::string& id) {
+    fs::create_directories(p / "Contents" / "MacOS");
+    std::ofstream(p / "Contents" / "Info.plist")
+        << nlohmann::json{{"CFBundleIdentifier", id},
+                          {"CFBundleShortVersionString", version},
+                          {"CFBundleExecutable", "ze"}}
+               .dump();
+    const fs::path exe = p / "Contents" / "MacOS" / "ze";
+    std::ofstream(exe) << version;
+    chmod(exe.c_str(), 0755);
+  }
+
+  UpdateConfig config(bool can_open = true) {
+    UpdateConfig c = f.config();
+    c.installer_override.clear();
+    c.mac_executable = (app / "Contents" / "MacOS" / "ze").string();
+    const fs::path opener = f.root / "open";
+    {
+      std::ofstream out(opener);
+      out << "#!/bin/sh" << '\n' << "printf '%s' \"$1\" > '" << opened.string() << "'" << '\n'
+          << "exit " << (can_open ? 0 : 1) << '\n';
+    }
+    chmod(opener.c_str(), 0755);
+    c.open_command = opener.string();
+    c.mac_runner = [this](const mac::Argv& argv, const std::string&) -> mac::CommandResult {
+      const std::string& exe = argv.at(0);
+      if (exe == "/usr/bin/hdiutil" && argv.at(1) == "attach") {
+        ++attaches;
+        const fs::path target = fs::path(argv.at(argv.size() - 2)) / "ze.app";
+        add_app(target, "1.8.0", identifier);
+      } else if (exe == "/usr/bin/hdiutil" && argv.at(1) == "detach") {
+        fs::remove_all(fs::path(argv.at(2)) / "ze.app");
+      } else if (exe == "/usr/bin/ditto") {
+        fs::copy(argv.at(1), argv.at(2), fs::copy_options::recursive);
+      } else if (exe == "/usr/bin/plutil") {
+        return {true, 0, slurp(argv.back())};
+      }
+      return {true, 0, ""};
+    };
+    return c;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("mac service: installs only a verified disk image", "[update-service][mac-update]") {
+  MacServiceFixture m;
+  UpdateService s(m.config());
+  SECTION("verified") {
+    const UpdateInstallResult r = install(s, fetch_release(s));
+    INFO(r.message);
+    REQUIRE(r.outcome == UpdateInstallResult::Outcome::Installed);
+    REQUIRE(r.installed_binary == (m.app / "Contents" / "MacOS" / "ze").string());
+    REQUIRE(slurp(r.installed_binary) == "1.8.0");
+    REQUIRE_FALSE(fs::exists(m.opened));
+    REQUIRE(entries_in(m.f.work) == 0);
+    REQUIRE(entries_in(m.apps) == 1);
+  }
+  SECTION("tampered disk image is not mounted or opened") {
+    m.f.server.set("/cdn/" + m.f.package_name, {200, "tampered", {}, false});
+    const UpdateInstallResult r = install(s, fetch_release(s));
+    REQUIRE(r.outcome == UpdateInstallResult::Outcome::Failed);
+    REQUIRE(m.attaches == 0);
+    REQUIRE_FALSE(fs::exists(m.opened));
+    REQUIRE(slurp((m.app / "Contents" / "MacOS" / "ze").string()) == "1.7.4");
+    REQUIRE(entries_in(m.f.work) == 0);
+  }
+}
+
+TEST_CASE("mac service: a failed in-place update opens the verified disk image",
+          "[update-service][mac-update]") {
+  MacServiceFixture m;
+  m.identifier = "com.example.other";
+  SECTION("disk image opens") {
+    UpdateService s(m.config());
+    const UpdateInstallResult r = install(s, fetch_release(s));
+    INFO(r.message);
+    REQUIRE(r.outcome == UpdateInstallResult::Outcome::DiskImageOpened);
+    REQUIRE(r.message.find("doesn't contain zedit") != std::string::npos);
+    const std::string opened = slurp(m.opened.string());
+    REQUIRE_FALSE(opened.empty());
+    REQUIRE(slurp(opened) == m.f.package_bytes);
+    REQUIRE(entries_in(m.f.work) == 1);  // only the disk image left for the user
+  }
+  SECTION("disk image can't open: the verified package is kept") {
+    UpdateService s(m.config(false));
+    const UpdateInstallResult r = install(s, fetch_release(s));
+    INFO(r.message);
+    REQUIRE(r.outcome == UpdateInstallResult::Outcome::Failed);
+    REQUIRE_FALSE(r.kept_package.empty());
+    REQUIRE(slurp(r.kept_package) == m.f.package_bytes);
+    REQUIRE(entries_in(m.f.work) == 1);
+  }
+  REQUIRE(slurp((m.app / "Contents" / "MacOS" / "ze").string()) == "1.7.4");
+  REQUIRE(entries_in(m.apps) == 1);
+}
+
+#ifdef __APPLE__
+namespace {
+
+// Runs a system tool for setting up the real disk image test.
+int mac_test_run(const std::vector<std::string>& argv) {
+  std::vector<char*> args;
+  for (const auto& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+  args.push_back(nullptr);
+  const pid_t pid = fork();
+  if (pid < 0) return -1;
+  if (pid == 0) {
+    execv(args[0], args.data());
+    _exit(127);
+  }
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0) {
+    if (errno != EINTR) return -1;
+  }
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+void make_real_mac_app(const fs::path& app, const std::string& version) {
+  MacServiceFixture::add_app(app, version, mac::kBundleId);
+  const fs::path plist = app / "Contents" / "Info.plist";
+  REQUIRE(mac_test_run({"/usr/bin/plutil", "-convert", "xml1", plist.string()}) == 0);
+  const fs::path exe = app / "Contents" / "MacOS" / "ze";
+  fs::remove(exe);
+  fs::copy_file("/usr/bin/true", exe);
+  chmod(exe.c_str(), 0755);
+  REQUIRE(mac_test_run({"/usr/bin/codesign", "--force", "--sign", "-", app.string()}) == 0);
+}
+
+}  // namespace
+
+TEST_CASE("mac service: real disk image replaces a temporary app bundle",
+          "[update-service][mac-update][mac-real]") {
+  Fixture f;
+  const fs::path apps = fs::canonical(f.root) / "Applications";
+  const fs::path app = apps / "ze.app";
+  const fs::path contents = f.root / "dmg-contents";
+  fs::create_directories(contents);
+  make_real_mac_app(app, "1.7.4");
+  make_real_mac_app(contents / "ze.app", "1.8.0");
+  const fs::path dmg = f.root / "test.dmg";
+  int created = -1;
+  for (int i = 0; i < 3 && created != 0; ++i) {
+    created = mac_test_run({"/usr/bin/hdiutil", "create", "-quiet", "-ov", "-srcfolder",
+                            contents.string(), "-format", "UDZO", dmg.string()});
+    if (created != 0) std::this_thread::sleep_for(std::chrono::seconds(1));
+  }
+  REQUIRE(created == 0);
+  f.package_bytes = slurp(dmg.string());
+  f.publish();
+
+  UpdateConfig c = f.config();
+  c.installer_override.clear();  // the real macOS commands
+  c.mac_executable = (app / "Contents" / "MacOS" / "ze").string();
+  c.open_command = "/usr/bin/false";
+  UpdateService s(c);
+  const UpdateInstallResult r = install(s, fetch_release(s));
+  INFO(r.message);
+  REQUIRE(r.outcome == UpdateInstallResult::Outcome::Installed);
+  REQUIRE(r.installed_binary == c.mac_executable);
+  REQUIRE(slurp((app / "Contents" / "Info.plist").string()).find("<string>1.8.0</string>") !=
+          std::string::npos);
+  REQUIRE(mac_test_run({"/usr/bin/codesign", "--verify", "--deep", "--strict", app.string()}) == 0);
+  REQUIRE(entries_in(f.work) == 0);
+  REQUIRE(entries_in(apps) == 1);
+}
+#endif
